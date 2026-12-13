@@ -1,6 +1,10 @@
 /* POST /api/auth/register — создать аккаунт и сразу войти; на почту уходит письмо для её подтверждения */
-import { route, body, db, send, problem, normEmail, validEmail, passwordProblem, hashPassword, createSession, publicUser } from '../_lib/server.js';
+import { route, body, db, send, problem, normEmail, validEmail, passwordProblem, hashPassword, createSession, publicUser, ipKey, takeDaily } from '../_lib/server.js';
 import { mailReady, sendVerification, mailLang } from '../_lib/mail.js';
+
+// регистраций с одного IP в сутки: против массового создания аккаунтов и рассылки писем на чужие адреса.
+// С запасом — у мобильных операторов за одним IP бывает много абонентов
+const REGISTER_PER_IP = Number(process.env.REGISTER_DAILY_LIMIT_IP || 20);
 
 export default route(['POST'], async (req, res) => {
   const b = body(req);
@@ -10,6 +14,7 @@ export default route(['POST'], async (req, res) => {
   if (b.consent !== true) return problem(res, 400, 'CONSENT_REQUIRED', 'Consent to the privacy policy is required');
   const pwErr = passwordProblem(b.password, email);
   if (pwErr) return problem(res, 400, pwErr, 'Password does not meet requirements');
+  if ((await takeDaily(ipKey(req, 'reg-ip'), REGISTER_PER_IP)) === false) return problem(res, 429, 'TOO_MANY', 'Too many requests, try again later');
   const hash = await hashPassword(b.password);
   let rows;
   try {

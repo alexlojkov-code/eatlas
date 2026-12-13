@@ -52,8 +52,10 @@ function sameOrigin(req) {
 }
 
 export function body(req) {
-  if (req.body && typeof req.body === 'object') return req.body;
-  if (typeof req.body === 'string') { try { return JSON.parse(req.body); } catch { return {}; } }
+  let b;
+  try { b = req.body; } catch { return {}; } // на Vercel чтение req.body с битым JSON бросает ошибку — отвечаем как на пустой запрос
+  if (b && typeof b === 'object') return b;
+  if (typeof b === 'string') { try { return JSON.parse(b); } catch { return {}; } }
   return {};
 }
 
@@ -132,6 +134,13 @@ export const publicUser = u => ({ id: u.id, email: u.email, name: u.name || '', 
 
 /* ---------- лимиты по дням (таблица ai_usage общая: subject — «u:…», «ip:…», «mail-ip:…» и т. п.) ---------- */
 export const clientIp = req => String(req.headers['x-forwarded-for'] || req.socket?.remoteAddress || '').split(',')[0].trim();
+// ключ счётчика по IP: в базе только хэш адреса
+export const ipKey = (req, kind) => kind + ':' + sha256('nl-' + kind + ':' + clientIp(req)).slice(0, 32);
+// сколько уже набрано за сегодня (UTC)
+export async function dailyCount(subject) {
+  const r = await db()`select count from ai_usage where subject = ${subject} and day = (now() at time zone 'utc')::date`;
+  return r[0] ? r[0].count : 0;
+}
 // +1 к счётчику, только если лимит ещё не достигнут; false — лимит исчерпан
 export async function takeDaily(subject, limit) {
   const r = await db()`

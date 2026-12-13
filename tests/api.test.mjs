@@ -10,10 +10,12 @@ const rnd = () => Math.random().toString(36).slice(2, 10);
 const strongPw = () => 'Api-' + crypto.randomUUID();
 const cleanup = []; // [cookieJar, password] для удаления аккаунтов в конце
 
+// у каждого клиента свой IP (сервер разработки берёт его из x-forwarded-for), чтобы лимиты по IP не мешали другим тестам
+const rndIp = () => `10.${[0, 0, 0].map(() => Math.floor(Math.random() * 250) + 1).join('.')}`;
 class Client {
-  constructor() { this.cookie = ''; this.lastSetCookie = ''; }
+  constructor(ip = rndIp()) { this.cookie = ''; this.lastSetCookie = ''; this.ip = ip; }
   async req(method, path, body, { headers = {}, raw = false } = {}) {
-    const h = { 'x-nl': '1', ...headers };
+    const h = { 'x-nl': '1', 'x-forwarded-for': this.ip, ...headers };
     if (body !== undefined) h['content-type'] = 'application/json';
     if (this.cookie) h.cookie = this.cookie;
     const res = await fetch(BASE + '/api/' + path, { method, headers: h, body: body === undefined ? undefined : raw ? body : JSON.stringify(body) });
@@ -34,8 +36,8 @@ async function test(name, fn) {
 function eq(a, b, msg) { if (a !== b) throw new Error(`${msg}: ожидалось ${JSON.stringify(b)}, получено ${JSON.stringify(a)}`); }
 function ok(c, msg) { if (!c) throw new Error(msg); }
 
-async function register(email = `e2e-${rnd()}@example.com`, password = strongPw(), name = 'API') {
-  const c = new Client();
+async function register(email = `e2e-${rnd()}@example.com`, password = strongPw(), name = 'API', ip) {
+  const c = new Client(ip);
   const r = await c.req('POST', 'auth/register', { consent: true, email, password, name });
   if (r.status === 201) cleanup.push([c, password]);
   return { c, r, email, password };
@@ -166,6 +168,38 @@ await test('Удаление аккаунта: неверный пароль →
   cleanup.splice(cleanup.findIndex(x => x[0] === c), 1);
   eq((await new Client().req('POST', 'auth/login', { email, password })).status, 401, 'вход после удаления');
 });
+
+await test('Битый JSON в теле запроса → 400, а не 500', async () => {
+  const r = await new Client().req('POST', 'auth/email', '{not json', { raw: true });
+  eq(r.status, 400, 'код');
+});
+
+/* ---------- лимиты по IP ----------
+   Сервер разработки запускается с REGISTER_DAILY_LIMIT_IP и LOGIN_FAIL_DAILY_LIMIT_IP, этот файл — с теми же значениями
+   в IP_LIMITS=<регистраций>,<неудачных входов>. Без IP_LIMITS эти тесты пропускаются. */
+if (process.env.IP_LIMITS) {
+  const [REG, FAILS] = process.env.IP_LIMITS.split(',').map(Number);
+
+  await test(`Регистрация: не больше ${REG} в сутки с одного IP, с другого IP — можно`, async () => {
+    const ip = rndIp();
+    for (let i = 0; i < REG; i++) eq((await register(undefined, undefined, 'API', ip)).r.status, 201, 'регистрация ' + i);
+    const over = await register(undefined, undefined, 'API', ip);
+    eq(over.r.status, 429, 'сверх лимита'); eq(over.r.json.code, 'TOO_MANY', 'код ошибки');
+    eq((await register()).r.status, 201, 'другой IP');
+  });
+
+  await test(`Вход: после ${FAILS} неудачных попыток с IP вход с него закрыт даже с верным паролем, с другого IP — открыт`, async () => {
+    const { email, password } = await register();
+    const ip = rndIp();
+    for (let i = 0; i < FAILS; i++) {
+      const target = i % 2 ? email : `nobody-${rnd()}@example.com`; // перебор по разным аккаунтам
+      eq((await new Client(ip).req('POST', 'auth/login', { email: target, password: 'Wrong-' + rnd() + rnd() })).status, 401, 'попытка ' + i); // на сам аккаунт — меньше 5 попыток, его блокировка тут ни при чём
+    }
+    const blocked = await new Client(ip).req('POST', 'auth/login', { email, password });
+    eq(blocked.status, 429, 'с этого IP'); eq(blocked.json.code, 'TOO_MANY', 'код ошибки');
+    eq((await new Client().req('POST', 'auth/login', { email, password })).status, 200, 'с другого IP');
+  });
+}
 
 /* ---------- письма: подтверждение почты и сброс пароля ----------
    Нужен тестовый «почтовый сервер»: сервер разработки запускается с MAIL_URL=http://127.0.0.1:<порт>/emails
