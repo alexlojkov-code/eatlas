@@ -3,6 +3,7 @@
 const ICON = {
   arrow: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg>',
   plus: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>',
+  minus: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M5 12h14"/></svg>',
   x: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>',
   check: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>',
   left: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg>',
@@ -796,6 +797,8 @@ Views.diary = {
       </div>
     </section>
 
+    ${waterHtml(key)}
+
     <section class="section">
       <div class="sec-head"><h2 class="h2">${UI.split(tr('Приёмы пищи', 'Meals', 'Ovqatlanishlar'))}</h2></div>
       <div class="meals">${MEALS.map((m, i) => mealCard(key, m, day, i)).join('')}</div>
@@ -812,6 +815,29 @@ Views.diary = {
       const b = e.target.closest('[data-item]');
       if (b) itemSheet(key, b.dataset.item, () => { Router.silent = true; Router.render(); });
     };
+    const wsec = $('#water', el);
+    wsec && (wsec.onclick = e => {
+      const b = e.target.closest('[data-w]'); if (!b) return;
+      const d = Store.day(key);
+      if (b.dataset.w === 'add') {
+        if (dayWater(key) + Store.state.settings.glassMl > WATER_MAX) { UI.toast(t('err.range'), { err: true }); return; }
+        d.water.push({ id: uid(), ml: Store.state.settings.glassMl, at: Date.now() });
+      } else if (d.water.length) d.water.pop();
+      else return;
+      Store.save();
+      waterUpdate(wsec, key);
+    });
+    el.addEventListener('click', e => {
+      const b = e.target.closest('[data-copy]'); if (!b) return;
+      e.stopPropagation();
+      const m = b.dataset.copy, prev = Store.peekDay(addDays(key, -1));
+      const src = prev ? prev.meals[m] : [];
+      if (!src.length) return;
+      Store.addItems(key, m, src.map(copyOf));
+      const added = Store.day(key).meals[m].slice(-src.length).map(x => x.id);
+      UI.toast(`${t('meal.' + m)}: ${tr('добавлено как днём раньше', 'copied from the day before', 'oldingi kundan qo‘shildi')}`, { action: t('res.undo'), onAction: () => { const d = Store.day(key); d.meals[m] = d.meals[m].filter(x => !added.includes(x.id)); Store.save(); Router.silent = true; Router.render(); } });
+      const y = scrollY; Views.diary.flash = added; Router.silent = true; Router.render().then(() => scrollTo(0, y));
+    }, true);
     let to;
     $('#note', el).oninput = e => { clearTimeout(to); to = setTimeout(() => { Store.day(key).note = e.target.value; Store.save(); }, 400); };
     if (Views.diary.flash) {
@@ -821,6 +847,46 @@ Views.diary = {
   },
 };
 Views.day = Views.diary;
+
+// копия записи для другого дня: без фото и без служебных полей исходной записи
+function copyOf(it) {
+  const o = Object.assign({}, it, { origin: 'copy' });
+  for (const k of ['photoId', 'id', 'addedAt']) Reflect.deleteProperty(o, k);
+  return o;
+}
+
+/* Вода: стаканы на экране дня. Заполненность каждого стакана — доля выпитого, последний может быть неполным. */
+function waterGlasses(key) {
+  const goal = waterGoal(), gl = Store.state.settings.glassMl, ml = dayWater(key);
+  const n = clamp(Math.ceil(goal / gl), 1, 12);
+  return { goal, gl, ml, n, extra: Math.max(0, Math.ceil((ml - n * gl) / gl)) };
+}
+function waterHtml(key) {
+  const w = waterGlasses(key), done = w.ml >= w.goal;
+  return `<section class="card water rv" id="water" aria-labelledby="wtitle">
+    <div class="w-info">
+      <span class="kicker" id="wtitle">${tr('Вода', 'Water', 'Suv')}</span>
+      <p class="w-num"><b class="num" data-wml>${fmt(w.ml)}</b><span class="mono muted"> / ${fmt(w.goal)} ${tr('мл', 'ml', 'ml')}</span></p>
+      <span class="tag lime w-done" ${done ? '' : 'hidden'}>✓ ${tr('норма выпита', 'goal reached', 'me’yor bajarildi')}</span>
+    </div>
+    <div class="glasses" aria-hidden="true">${Array.from({ length: w.n }, (_, i) => `<i class="gl" style="--f:${clamp((w.ml - i * w.gl) / w.gl, 0, 1)}"></i>`).join('')}<span class="mono w-extra" ${w.extra ? '' : 'hidden'}>+${w.extra}</span></div>
+    <div class="w-act">
+      <button class="icon-btn" data-w="del" aria-label="${tr('Убрать последний стакан', 'Remove the last glass', 'Oxirgi stakanni olib tashlash')}" ${w.ml ? '' : 'disabled'}>${ICON.minus}</button>
+      <button class="btn" data-w="add">+ ${fmt(w.gl)} ${tr('мл', 'ml', 'ml')}<span class="arr">${ICON.plus}</span></button>
+    </div>
+    <p class="sr" aria-live="polite" data-wlive></p>
+  </section>`;
+}
+function waterUpdate(sec, key) {
+  const w = waterGlasses(key);
+  const gls = $$('.gl', sec);
+  gls.forEach((g, i) => g.style.setProperty('--f', clamp((w.ml - i * w.gl) / w.gl, 0, 1)));
+  $('[data-wml]', sec).textContent = fmt(w.ml);
+  const ex = $('.w-extra', sec); ex.hidden = !w.extra; ex.textContent = '+' + w.extra;
+  $('.w-done', sec).hidden = w.ml < w.goal;
+  $('[data-w="del"]', sec).disabled = !w.ml;
+  $('[data-wlive]', sec).textContent = `${tr('Вода', 'Water', 'Suv')}: ${fmt(w.ml)} / ${fmt(w.goal)} ${tr('мл', 'ml', 'ml')}`;
+}
 
 function diaryMood(tot, tk, key) {
   if (!tot.kcal) return key === todayKey() ? tr('чистый лист', 'a blank page', 'toza varaq') : tr('ничего не записано', 'nothing written', 'hech narsa yozilmagan');
@@ -833,6 +899,7 @@ function diaryMood(tot, tk, key) {
 
 function mealCard(key, m, day, i) {
   const items = day ? day.meals[m] : [];
+  const prev = Store.peekDay(addDays(key, -1)), prevItems = prev ? prev.meals[m] : [];
   const n = sumN(items);
   const [bx, by] = MEAL_BLOB[m];
   return `<article class="meal rv-card" style="--d:${i}">
@@ -845,6 +912,7 @@ function mealCard(key, m, day, i) {
       }).join('')}</ul>
       <div class="mono muted">${macroLine(n)}</div>`
       : `<div class="empty"><span class="serif">${t('d.empty')}</span><span class="hint">${t('d.empty.hint')}</span></div>`}
+      ${!items.length && prevItems.length && key <= todayKey() ? `<button class="pill copy-prev" data-copy="${m}" title="${esc(prevItems.map(x => x.name).join(', '))}"><span class="tick">${ICON.plus}</span>${key === todayKey() ? tr('Как вчера', 'Same as yesterday', 'Kechagidek') : tr('Как днём раньше', 'Same as the day before', 'Oldingi kundagidek')} <span class="muted mono">${fmt(sumN(prevItems).kcal)} ${t('u.kcal')}</span></button>` : ''}
       <div class="foot">
         <a class="pill" href="#/add?date=${key}&meal=${m}">${ICON.plus.replace('<svg', '<svg width="14" height="14"')} ${t('foods.add')}</a>
         ${items.length ? `<a class="link" href="#/meal/${key}/${m}" style="margin-left:auto">${t('d.more')}</a>` : ''}
@@ -1275,6 +1343,42 @@ Views.meal = {
   },
 };
 
+/* ===== Разбор недели от ИИ ===== */
+let weekReportBusy = null;
+function reportHtml() {
+  const r = Store.state.weekReport, fresh = r && r.to === todayKey() && r.lang === Store.state.settings.lang;
+  const logged = weekLogged(), enough = logged >= 3;
+  const range = r ? `${fmtDate(parseKey(r.from), { day: 'numeric', month: 'short' })} — ${fmtDate(parseKey(r.to), { day: 'numeric', month: 'short' })}` : '';
+  const list = (title, arr, f) => arr.length ? `<h4>${title}</h4><ul>${arr.map(f).join('')}</ul>` : '';
+  const head = `<div class="sec-head" style="margin:0"><h3 class="h3">${tr('Разбор недели', 'Weekly review', 'Hafta tahlili')}</h3><span class="tag lime">${tr('ИИ', 'AI', 'SI')}</span></div>`;
+  if (weekReportBusy) return `${head}<p class="r-meta" role="status">${tr('Разбираю последние 7 дней…', 'Reviewing the last 7 days…', 'Oxirgi 7 kunni tahlil qilyapman…')}</p><div class="skel"><i></i><i></i><i></i></div>`;
+  const btn = !aiReady() ? `<p class="r-meta">${tr('Нужен ИИ:', 'AI is needed:', 'SI kerak:')} <a class="link" href="#/settings" style="color:var(--lime)">${t('nav.settings')}</a></p>`
+    : !enough ? `<p class="r-meta">${tr(`Нужно хотя бы 3 дня с записями за последнюю неделю, сейчас ${logged}.`, `Log at least 3 days in the last week first — you have ${logged}.`, `Oxirgi haftada kamida 3 kunlik yozuv kerak, hozir ${logged} ta.`)}</p>`
+    : fresh ? '' : `<button class="btn lime" id="wrep" style="justify-self:start">${r ? tr('Обновить разбор', 'Refresh the review', 'Tahlilni yangilash') : tr('Разобрать неделю', 'Review my week', 'Haftani tahlil qilish')}<span class="arr">${ICON.arrow}</span></button><p class="r-meta">${tr('Один запрос к ИИ из дневного лимита.', 'Uses one AI request from the daily limit.', 'Kunlik limitdan bitta SI so‘rovi.')}</p>`;
+  if (!r) return `${head}<p class="r-sum">${tr('Что получилось за неделю, где перебор или нехватка и что поменять — по твоим записям.', 'What went well this week, where you overshot or fell short, and what to change — based on your entries.', 'Hafta qanday o‘tdi, qayerda ortiqcha yoki kamchilik bor va nimani o‘zgartirish kerak — yozuvlaringiz asosida.')}</p>${btn}`;
+  const d = r.data;
+  return `${head}<p class="r-meta">${esc(range)}</p>
+    <p class="r-sum">${esc(d.summary)}</p>
+    ${list(tr('Что получилось', 'What went well', 'Nima yaxshi bo‘ldi'), d.wins || [], x => `<li>${esc(x)}</li>`)}
+    ${list(tr('Что поправить', 'What to fix', 'Nimani tuzatish kerak'), d.issues || [], x => `<li><b>${esc(x.title)}.</b> ${esc(x.detail)}</li>`)}
+    ${list(tr('На следующую неделю', 'For next week', 'Keyingi hafta uchun'), d.tips || [], x => `<li>${esc(x)}</li>`)}
+    <p class="r-meta">${t('res.disclaimer')}</p>${btn}`;
+}
+async function runWeekReport(card) {
+  if (weekReportBusy) return;
+  weekReportBusy = new AbortController();
+  card.innerHTML = reportHtml();
+  try {
+    Store.state.weekReport = await aiWeekReport({ signal: weekReportBusy.signal });
+    Store.save();
+  } catch (e) {
+    if (!['cancelled', 'AI_CONSENT'].includes(e.code)) UI.toast(t('err.' + e.code) !== 'err.' + e.code ? t('err.' + e.code) : t('err.AI_UNAVAILABLE'), { err: true });
+  } finally {
+    weekReportBusy = null;
+    if (card.isConnected) card.innerHTML = reportHtml();
+  }
+}
+
 /* ===== Статистика ===== */
 let statsPeriod = 7;
 Views.stats = {
@@ -1299,6 +1403,13 @@ Views.stats = {
     const ym = v => (v / maxM) * (H - 40);
     const macroChart = `<svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="${t('stats.macros')}">
       ${tots.map((x, i) => { let base = H - 24; return [['bp', x.n.protein_g * 4], ['bf', x.n.fat_g * 9], ['bc', x.n.carbs_g * 4]].map(([c, v]) => { const h = ym(v); base -= h; return `<rect class="b ${c}" style="--i:${i}" x="${P + i * bw + bw * .18}" y="${base}" width="${bw * .64}" height="${Math.max(0, h)}"/>`; }).join('') + (i % step === 0 ? `<text x="${P + i * bw + bw / 2}" y="${H - 6}" text-anchor="middle">${dFmt(x.k)}</text>` : ''); }).join('')}
+    </svg>`;
+    const wg = waterGoal(), wtot = keys.map(k => dayWater(k)), wdays = wtot.filter(v => v > 0);
+    const maxW = Math.max(wg * 1.25, ...wtot);
+    const yw = v => H - 24 - (v / maxW) * (H - 40);
+    const waterChart = `<svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="${tr('Вода по дням', 'Water by day', 'Kunlar bo‘yicha suv')}">
+      ${wtot.map((v, i) => `<rect class="b bw ${v >= wg ? 'ok' : ''}" style="--i:${i}" x="${P + i * bw + bw * .18}" y="${yw(v)}" width="${bw * .64}" height="${Math.max(0, H - 24 - yw(v))}" rx="${Math.min(8, bw * .2)}"><title>${keys[i]}: ${fmt(v)} ${tr('мл', 'ml', 'ml')}</title></rect>${i % step === 0 ? `<text x="${P + i * bw + bw / 2}" y="${H - 6}" text-anchor="middle">${dFmt(keys[i])}</text>` : ''}`).join('')}
+      <line class="tl" x1="${P}" x2="${W}" y1="${yw(wg)}" y2="${yw(wg)}"/><text x="${W}" y="${yw(wg) - 6}" text-anchor="end">${t('d.goal')} ${fmt(wg)} ${tr('мл', 'ml', 'ml')}</text>
     </svg>`;
     const ws = Store.state.weights.slice(-30);
     const spark = (() => {
@@ -1335,10 +1446,16 @@ Views.stats = {
           <div class="row">${ws.slice(-5).reverse().map(w => `<span class="pill ghosty">${esc(relDay(w.date))} · <b>${fmt(bodyOut(w.kg), 1)}</b> ${bodyUnit()}</span>`).join('')}</div>
           <div class="row"><input class="input" id="wv" type="number" inputmode="decimal" placeholder="${bodyUnit()}" style="max-width:160px"><button class="btn" id="wadd">${t('stats.weight.add')}<span class="arr">${ICON.plus}</span></button></div>
         </div>
+      </div>
+      <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(min(100%,460px),1fr));margin-top:16px">
+        <div class="card rv-card"><div class="sec-head" style="margin-bottom:10px"><h3 class="h3">${tr('Вода', 'Water', 'Suv')}</h3><span class="mono muted">${tr('в среднем', 'average', 'o‘rtacha')} ${fmt(wdays.length ? wdays.reduce((a, b) => a + b, 0) / wdays.length : 0)} ${tr('мл', 'ml', 'ml')} · ${wtot.filter(v => v >= wg).length} / ${N} ${tr('дн. в норме', 'days on target', 'kun me’yorda')}</span></div>${waterChart}</div>
+        <div class="card dark rv-card report" id="wreport" style="--d:1">${reportHtml()}</div>
       </div>` : `<div class="empty-state section"><span class="serif">${t('stats.nodata')}</span><a class="btn" href="#/add">${t('nav.add')}<span class="arr">${ICON.arrow}</span></a></div>`}`;
   },
   mount(el) {
     $('#per', el).onclick = e => { const b = e.target.closest('[data-n]'); if (!b) return; statsPeriod = Number(b.dataset.n); Router.silent = true; Router.render(); };
+    const rep = $('#wreport', el);
+    rep && (rep.onclick = e => { if (e.target.closest('#wrep')) runWeekReport(rep); });
     const wa = $('#wadd', el);
     wa && (wa.onclick = () => {
       const v = bodyIn($('#wv', el).value); if (!(v >= BODY_KG[0] && v <= BODY_KG[1])) { UI.toast(t('err.range'), { err: true }); return; }
@@ -1665,6 +1782,8 @@ Views.settings = {
           <div class="field"><span>${t('set.body')}</span><div class="seg" data-set="body"><button aria-pressed="${st.body === 'kg'}" data-v="kg">${I18N[st.lang]['u.kg']}</button><button aria-pressed="${st.body === 'lb'}" data-v="lb">${I18N[st.lang]['u.lb']}</button></div></div>
           <div class="field"><span>${t('set.lang')}</span><div class="seg" data-set="lang"><button aria-pressed="${st.lang === 'ru'}" data-v="ru">Русский</button><button aria-pressed="${st.lang === 'en'}" data-v="en">English</button><button aria-pressed="${st.lang === 'uz'}" data-v="uz">O‘zbekcha</button></div></div>
           <div class="field"><span>${t('set.theme')}</span><div class="seg" data-set="theme">${['auto', 'light', 'dark'].map(v => `<button aria-pressed="${(st.theme || 'auto') === v}" data-v="${v}">${t('theme.' + v)}</button>`).join('')}</div></div>
+          <div class="field"><span>${tr('Стакан воды', 'Water glass', 'Suv stakani')}</span><div class="seg" data-set="glassMl">${GLASS_SIZES.map(v => `<button aria-pressed="${st.glassMl === v}" data-v="${v}">${v} ${tr('мл', 'ml', 'ml')}</button>`).join('')}</div></div>
+          <label class="field"><span>${tr('Норма воды в день, мл', 'Daily water goal, ml', 'Kunlik suv me’yori, ml')}</span><input class="input" id="wgoal" type="number" inputmode="numeric" min="500" max="${WATER_MAX}" step="50" value="${st.waterGoal || ''}" placeholder="${tr('авто', 'auto', 'avto')}: ${fmt(waterGoalAuto())}" style="max-width:220px"></label>
           <div class="field"><span>${t('set.tz')}</span><span class="pill ghosty" style="justify-self:start">${esc(tz)}</span></div>
         </div>
 
@@ -1720,11 +1839,16 @@ Views.settings = {
     $$('[data-set]', el).forEach(g => g.onclick = e => {
       const b = e.target.closest('[data-v]'); if (!b) return;
       const st0 = s.settings[g.dataset.set];
-      s.settings[g.dataset.set] = b.dataset.v; Store.save();
+      s.settings[g.dataset.set] = g.dataset.set === 'glassMl' ? Number(b.dataset.v) : b.dataset.v; Store.save();
       if (g.dataset.set === 'photoPolicy') PhotoDB.cleanup(b.dataset.v);
       if (g.dataset.set === 'theme') { s.settings.theme = st0; const r = b.getBoundingClientRect(); switchTheme(b.dataset.v, r.left + r.width / 2, r.top + r.height / 2); setTimeout(reload, 800); return; }
       reload();
     });
+    $('#wgoal', el).onchange = e => {
+      const v = Math.round(Number(e.target.value) || 0);
+      if (v && !(v >= 500 && v <= WATER_MAX)) { UI.toast(t('err.range'), { err: true }); e.target.value = s.settings.waterGoal || ''; return; }
+      s.settings.waterGoal = v; Store.save(); UI.toast(t('set.saved'));
+    };
     $('#asave', el).onclick = () => {
       const k = $('#akey', el).value.trim();
       if (k.startsWith('sk-')) { UI.toast(t('set.key.old'), { err: true, ms: 6000 }); return; }

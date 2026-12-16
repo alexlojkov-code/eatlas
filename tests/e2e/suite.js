@@ -267,7 +267,8 @@ scenario('Статистика: графики и запись веса', async 
   await fresh();
   for (let i = 0; i < 3; i++) Store.addItems(addDays(TODAY(), -i), 'lunch', [makeItem({ name: 'Гречка', grams: 200, per100: { kcal: 110, protein_g: 4, fat_g: 2, carbs_g: 20 } })]);
   await go('#/stats');
-  await waitFor(() => $$('svg.chart').length === 2, 'два графика');
+  await waitFor(() => $$('svg.chart').length === 3, 'три графика: калории, БЖУ, вода');
+  expect($('#wreport'), 'нет карточки разбора недели');
   await type(LOC.weightIn, '61.5');
   await click(LOC.weightAdd);
   await waitFor(() => Store.state.weights.slice(-1)[0].kg === 61.5, 'вес записан');
@@ -294,6 +295,45 @@ scenario('Экспорт CSV и резервной копии JSON', async () =>
   const json = JSON.parse(await files[1].text());
   expect(json.settings.apiKey === '', 'ключ API попал в резервную копию');
   expect(json.days[TODAY()].meals.dinner.length === 1, 'в копии нет записи');
+});
+
+scenario('Вода: стаканы, норма от веса, отмена', async () => {
+  await fresh({ profile: { weight: 70 } });
+  await go('#/');
+  const water = await waitFor(() => $('#water'), 'карточка воды');
+  expect(waterGoal() === 2100, 'норма воды для 70 кг должна быть 2100 мл, а не ' + waterGoal());
+  expect($$('.gl', water).length === 9, 'стаканов на норму 2100 / 250 должно быть 9');
+  expect($('[data-w="del"]', water).disabled, 'кнопка «убрать» должна быть выключена, пока воды нет');
+  $('[data-w="add"]', water).click(); $('[data-w="add"]', water).click();
+  await waitFor(() => dayWater(TODAY()) === 500, 'два стакана записаны');
+  expect($('[data-wml]', water).textContent.replace(/\D/g, '') === '500', 'число на карточке не обновилось');
+  $('[data-w="del"]', water).click();
+  await waitFor(() => dayWater(TODAY()) === 250, 'последний стакан убран');
+  Store.state.settings.glassMl = 500; Store.state.settings.waterGoal = 1000; Store.save();
+  await go('#/');
+  const w2 = await waitFor(() => $('#water'), 'карточка воды');
+  expect($$('.gl', w2).length === 2 && /500/.test($('[data-w="add"]', w2).textContent), 'своя норма и размер стакана не применились');
+  $('[data-w="add"]', w2).click(); $('[data-w="add"]', w2).click();
+  await waitFor(() => !$('.w-done', w2).hidden, 'отметка «норма выпита»');
+});
+
+scenario('Приём пищи «как вчера»: копия без фото и отмена', async () => {
+  await fresh();
+  const y = addDays(TODAY(), -1);
+  Store.addItems(y, 'breakfast', [makeItem({ name: 'Овсянка', grams: 200, per100: { kcal: 90 } }), Object.assign(makeItem({ name: 'Кофе', grams: 250, per100: { kcal: 2 } }), { photoId: 'ph_test' })]);
+  await go('#/');
+  const b = await waitFor(() => $('[data-copy="breakfast"]'), 'кнопка «как вчера» у завтрака');
+  expect(!$('[data-copy="lunch"]'), 'у обеда нечего копировать — кнопки быть не должно');
+  b.click();
+  await waitFor(() => dayMeal('breakfast').length === 2, 'завтрак скопирован');
+  const src = Store.peekDay(y).meals.breakfast, dst = dayMeal('breakfast');
+  expect(dst.every(x => !src.some(s => s.id === x.id)), 'у копий должны быть новые id');
+  expect(dst.every(x => !x.photoId && x.origin === 'copy'), 'копия не должна ссылаться на фото');
+  await waitFor(() => !$('[data-copy="breakfast"]'), 'кнопка исчезла после копирования');
+  const undo = await waitFor(() => $$('#toasts .toast button').find(x => /Вернуть|Undo|Qaytarish/i.test(x.textContent)), 'кнопка отмены в уведомлении');
+  undo.click();
+  await waitFor(() => dayMeal('breakfast').length === 0, 'копирование отменено');
+  expect(Store.peekDay(y).meals.breakfast.length === 2, 'вчерашний завтрак не должен меняться');
 });
 
 scenario('Заметка дня сохраняется автоматически', async () => {

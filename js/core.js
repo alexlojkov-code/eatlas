@@ -22,7 +22,7 @@ const defaultState = () => ({
   version: 1,
   profile: null,
   targets: null,
-  settings: { lang: /^uz\b/i.test((typeof navigator !== 'undefined' && navigator.language) || '') ? 'uz' : 'ru', mass: 'g', body: 'kg', apiKey: '', model: 'gemini-3.8-flash', photoPolicy: '30', theme: 'auto', onboarded: false, createdAt: Date.now() },
+  settings: { lang: /^uz\b/i.test((typeof navigator !== 'undefined' && navigator.language) || '') ? 'uz' : 'ru', mass: 'g', body: 'kg', apiKey: '', model: 'gemini-3.8-flash', photoPolicy: '30', theme: 'auto', glassMl: 250, waterGoal: 0, onboarded: false, createdAt: Date.now() },
   days: {},
   myFoods: [],
   recent: [],
@@ -41,7 +41,9 @@ function sanitizeState(st) {
     const meals = {};
     for (const m of MEALS) meals[m] = arr(d.meals && d.meals[m]).filter(it => it && typeof it === 'object' && Number(it.grams) > 0 && isFinite(Number(it.grams)))
       .map(it => Object.assign(it, { name: String(it.name ?? ''), grams: Number(it.grams), per100: obj(it.per100) }));
-    days[k] = { meals, note: typeof d.note === 'string' ? d.note : '' };
+    const water = arr(d.water).filter(w => w && Number(w.ml) > 0 && Number(w.ml) <= 2000)
+      .map(w => ({ id: String(w.id || uid()), ml: Math.round(Number(w.ml)), at: Number(w.at) || 0 }));
+    days[k] = { meals, note: typeof d.note === 'string' ? d.note : '', water };
   }
   st.days = days;
   st.myFoods = arr(st.myFoods).filter(f => f && f.name).map(f => Object.assign(f, { per100: obj(f.per100) }));
@@ -49,6 +51,10 @@ function sanitizeState(st) {
   st.weights = arr(st.weights).filter(w => w && Number(w.kg) > 0 && isFinite(Number(w.kg)));
   st.chat = arr(st.chat).filter(x => x && typeof x.text === 'string');
   st.settings = Object.assign(defaultState().settings, obj(st.settings));
+  st.settings.glassMl = GLASS_SIZES.includes(Number(st.settings.glassMl)) ? Number(st.settings.glassMl) : 250;
+  st.settings.waterGoal = clamp(Math.round(Number(st.settings.waterGoal) || 0), 0, WATER_MAX);
+  const wr = obj(st.weekReport);
+  st.weekReport = wr.data && /^\d{4}-\d{2}-\d{2}$/.test(wr.to || '') ? wr : null;
   if (/^(claude|gpt)-/.test(st.settings.model)) st.settings.model = defaultState().settings.model; // переход на Gemini
   return st;
 }
@@ -72,7 +78,8 @@ const Store = {
   },
   day(key) {
     const s = this.state;
-    if (!s.days[key]) s.days[key] = { meals: { breakfast: [], lunch: [], dinner: [], snack: [] }, note: '' };
+    if (!s.days[key]) s.days[key] = { meals: { breakfast: [], lunch: [], dinner: [], snack: [] }, note: '', water: [] };
+    if (!s.days[key].water) s.days[key].water = [];
     return s.days[key];
   },
   peekDay(key) { return this.state.days[key] || null; },
@@ -104,6 +111,17 @@ const Store = {
     return PhotoDB.clear();
   },
 };
+
+/* ---------- вода ---------- */
+const GLASS_SIZES = [200, 250, 300, 500];
+const WATER_MAX = 6000;
+// норма: своя из настроек, иначе ~30 мл на кг веса (округлено до 50 мл, 1,5–3,5 л), без веса — 2 л
+function waterGoalAuto() {
+  const p = Store.state.profile, kg = p && Number(p.weight);
+  return kg > 0 ? clamp(Math.round(kg * 30 / 50) * 50, 1500, 3500) : 2000;
+}
+const waterGoal = () => Store.state.settings.waterGoal >= 500 ? Store.state.settings.waterGoal : waterGoalAuto();
+const dayWater = key => { const d = Store.peekDay(key); return d && d.water ? d.water.reduce((a, w) => a + w.ml, 0) : 0; };
 
 /* ---------- nutrients ---------- */
 const emptyN = () => Object.fromEntries(NUTRIENT_KEYS.map(k => [k, 0]));

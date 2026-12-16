@@ -71,7 +71,7 @@ const Cloud = {
   },
   hasLocalDiary() {
     const s = Store.state;
-    return !!(s.settings.onboarded && (Object.keys(s.days).some(k => MEALS.some(m => s.days[k].meals[m].length) || s.days[k].note) || s.myFoods.length));
+    return !!(s.settings.onboarded && (Object.keys(s.days).some(k => MEALS.some(m => s.days[k].meals[m].length) || s.days[k].note || (s.days[k].water || []).length) || s.myFoods.length));
   },
 
   // Объединение при одновременной правке на двух устройствах: записи складываются, ничего не теряется
@@ -89,11 +89,14 @@ const Cloud = {
         sd.meals[m] = (sd.meals[m] || []).concat((ld.meals[m] || []).filter(x => !ids.has(x.id)));
       }
       if ((ld.note || '').length > (sd.note || '').length) sd.note = ld.note;
+      const wids = new Set((sd.water || []).map(x => x.id));
+      sd.water = (sd.water || []).concat((ld.water || []).filter(x => !wids.has(x.id)));
     }
     const byKey = (a, b, key) => { const seen = new Set((a || []).map(key)); return (a || []).concat((b || []).filter(x => !seen.has(key(x)))); };
     out.myFoods = byKey(local.myFoods, out.myFoods, x => x.id || x.name);
     out.recent = byKey(local.recent, out.recent, x => String(x.name).toLowerCase()).slice(0, 40);
     out.weights = byKey(local.weights, out.weights, x => x.date).sort((a, b) => a.date < b.date ? -1 : 1);
+    if (local.weekReport && (!out.weekReport || (local.weekReport.at || 0) > (out.weekReport.at || 0))) out.weekReport = local.weekReport;
     out.chat = (local.chat && local.chat.length ? local.chat : out.chat) || [];
     return out;
   },
