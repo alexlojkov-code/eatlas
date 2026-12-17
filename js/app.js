@@ -13,6 +13,7 @@ const ICON = {
   image: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><rect x="3.5" y="4.5" width="17" height="15" rx="2.5"/><circle cx="9" cy="10" r="1.8"/><path d="M4 17l5-5 4 4 3-3 4 4"/></svg>',
   trash: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M10 7V4h4v3M6 7l1 13h10l1-13"/></svg>',
   star: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 1.5l1.9 7.2 6.9-2.9-5.3 5.2 5.3 5.2-6.9-2.9L12 22.5l-1.9-7.2-6.9 2.9 5.3-5.2L3.2 7.8l6.9 2.9z"/></svg>',
+  bookmark: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"><path d="M6 3h12v18l-6-4.5L6 21z"/></svg>',
   book: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M5 4h11a3 3 0 013 3v13H8a3 3 0 01-3-3z"/><path d="M5 17a3 3 0 013-3h11"/></svg>',
   chart: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M5 20V11M10 20V5M15 20v-7M20 20V9"/></svg>',
   list: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M9 6h11M9 12h11M9 18h11"/><circle cx="4.5" cy="6" r="1.2" fill="currentColor"/><circle cx="4.5" cy="12" r="1.2" fill="currentColor"/><circle cx="4.5" cy="18" r="1.2" fill="currentColor"/></svg>',
@@ -316,6 +317,7 @@ function logSheet(tpl, { date = todayKey(), meal = guessMeal(), onDone } = {}) {
       ${tpl.source === 'estimate' || tpl.source === 'catalog_ai' ? `<div class="callout" id="lest" style="font-size:14px">${esc(tpl.source === 'estimate' ? t('cat.estNote', { basis: tpl.basis || '—' }) : t('cat.recipeNote'))}${aiReady() ? ` <button class="link" id="lai">${t('cat.refine')}</button>` : ''}</div>` : ''}
       ${dietHtml(tpl.diet)}
       <div class="row"><b class="h1 num" id="lk" style="font-size:72px">0</b><span class="mono muted">${t('u.kcal')}</span><span class="spacer"></span><span class="mono muted" id="lm"></span></div>
+      <div id="llim" aria-live="polite"></div>
       <input type="range" id="lr" min="1" max="${Math.max(500, Math.ceil(grams * 3 / 50) * 50)}" value="${grams}">
       <label class="field"><span>${liquid ? t('misc.volume') + ', ' + t('u.ml') : t('misc.grams') + ', ' + massUnit()}</span><input class="input" id="lg" type="number" inputmode="decimal" value="${liquid ? Math.round(grams) : massOut(grams)}"></label>
       <div class="seg" id="lmeal">${MEALS.map(x => `<button aria-pressed="${x === m}" data-m="${x}">${t('meal.' + x)}</button>`).join('')}</div>
@@ -325,6 +327,7 @@ function logSheet(tpl, { date = todayKey(), meal = guessMeal(), onDone } = {}) {
     const n = itemNutrients({ grams, per100: tpl.per100 });
     $('#lk', sheet).textContent = fmt(n.kcal);
     $('#lm', sheet).textContent = macroLine(n);
+    $('#llim', sheet).innerHTML = limitsHtml(limitCheck(date, n));
     const r = $('#lr', sheet); r.style.setProperty('--p', (grams / r.max * 100) + '%');
   };
   $('#lr', sheet).oninput = e => { grams = Number(e.target.value); $('#lg', sheet).value = liquid ? grams : massOut(grams); upd(); };
@@ -394,7 +397,7 @@ function itemSheet(date, itemId, onChange) {
       <div class="field"><span>${t('meal.move')}</span><div class="seg" id="imeal">${MEALS.map(x => `<button aria-pressed="${x === meal}" data-m="${x}">${t('meal.' + x)}</button>`).join('')}</div></div>
       <div class="row">
         <button class="pill" id="isrc">${ICON.info.replace('<svg', '<svg width="16" height="16"')} ${t('res.where')}</button>
-        <button class="pill" id="imy">${ICON.plus.replace('<svg', '<svg width="14" height="14"')} ${t('foods.tomy')}</button>
+        <button class="pill" id="imy" ${Store.hasMyFood(it.name) ? 'aria-pressed="true"' : ''}>${Store.hasMyFood(it.name) ? `${ICON.check.replace('<svg', '<svg width="14" height="14"')} ${tr('В моих продуктах', 'In my foods', 'Mening mahsulotlarimda')}` : `${ICON.plus.replace('<svg', '<svg width="14" height="14"')} ${t('foods.tomy')}`}</button>
         <span class="spacer"></span>
         <button class="pill warn" id="idel"><span class="tick">${ICON.trash}</span>${t('res.delete')}</button>
       </div>
@@ -416,9 +419,10 @@ function itemSheet(date, itemId, onChange) {
     $$('#imeal button', sheet).forEach(x => x.setAttribute('aria-pressed', x === b));
   };
   $('#isrc', sheet).onclick = () => { UI.closeModal(); setTimeout(() => sourceSheet(it), 450); };
-  $('#imy', sheet).onclick = () => {
-    Store.state.myFoods.unshift({ id: uid(), name: it.name, per100: Object.assign({}, it.per100), portion: Math.round(it.grams) });
-    Store.save(); UI.toast(t('foods.saved'));
+  $('#imy', sheet).onclick = e => {
+    if (!Store.saveMyFood({ name: it.name, per100: it.per100, portion: it.grams })) { UI.toast(tr('Уже есть в «Моих продуктах»', 'Already in My foods', '“Mening mahsulotlarim”da bor')); return; }
+    UI.toast(t('foods.saved'));
+    const b = e.currentTarget; b.setAttribute('aria-pressed', 'true'); b.innerHTML = `${ICON.check.replace('<svg', '<svg width="14" height="14"')} ${tr('В моих продуктах', 'In my foods', 'Mening mahsulotlarimda')}`;
   };
   $('#idel', sheet).onclick = () => {
     const day = Store.day(date), idx = day.meals[meal].findIndex(x => x.id === it.id), m0 = meal;
@@ -427,6 +431,54 @@ function itemSheet(date, itemId, onChange) {
     UI.toast(t('res.deleted'), { action: t('res.undo'), onAction: () => { Store.day(date).meals[m0].splice(idx, 0, it); Store.save(); Router.silent = true; Router.render(); } });
   };
   upd();
+}
+
+/* ---------- предупреждения о пределах ---------- */
+const ruleLabel = k => k === 'kcal' ? tr('цель', 'goal', 'maqsad') : ({ max: tr('не больше', 'at most', 'ko‘pi bilan'), min: tr('не меньше', 'at least', 'kamida'), band: tr('ориентир', 'guide', 'mo‘ljal') }[NUTRIENT_RULE[k]]);
+function limitsHtml(list) {
+  if (!list.length) return '';
+  return `<div class="limits">${list.map(x => `<p class="lim ${x.state}"><span class="tick">!</span><span>${t('n.' + x.k)}: ${tr('за день будет', 'the day’s total will be', 'kunlik jami')} <b class="num">${fmt(x.after, x.k.endsWith('_mg') || x.k === 'kcal' ? 0 : 1)}</b> ${tr('из', 'of', '/')} ${fmt(x.tg)} ${nUnit(x.k)} — ${x.state === 'over' ? tr('больше твоего предела', 'over your limit', 'chegaradan oshadi') : tr('почти предел', 'close to your limit', 'chegaraga yaqin')}</span></p>`).join('')}</div>`;
+}
+
+/* ---------- шаблоны приёмов пищи ---------- */
+const tplT = {
+  save: () => tr('Сохранить как шаблон', 'Save as a template', 'Shablon sifatida saqlash'),
+  title: () => tr('Шаблоны', 'Templates', 'Shablonlar'),
+};
+function tplDefaultName(m, items) {
+  const names = items.slice(0, 2).map(x => x.name).join(', ');
+  return `${t('meal.' + m)}: ${names}${items.length > 2 ? ` +${items.length - 2}` : ''}`.slice(0, TPL_NAME_MAX);
+}
+function tplSaveSheet(key, m, onDone) {
+  const day = Store.peekDay(key), items = day ? day.meals[m] : [];
+  if (!items.length) return;
+  const sheet = UI.modal(`
+    <div class="kicker">${tplT.title()} · ${t('meal.' + m)}</div>
+    <h2 class="h2" style="margin:10px 0 14px">${tplT.save()}</h2>
+    <form class="grid" id="tplf" style="gap:16px">
+      <label class="field"><span>${tr('Название', 'Name', 'Nomi')}</span><input class="input" name="name" maxlength="${TPL_NAME_MAX}" required value="${esc(tplDefaultName(m, items))}"></label>
+      <ul class="items tpl-prev">${items.map(it => `<li><span class="nm">${esc(it.name)}</span><span class="mono muted">${fmtMass(it.grams)} · ${fmt(itemNutrients(it).kcal)} ${t('u.kcal')}</span></li>`).join('')}</ul>
+      <p class="mono muted" style="margin:0">${tr('Всего', 'Total', 'Jami')}: ${fmt(sumN(items).kcal)} ${t('u.kcal')} · ${tr('фото в шаблон не попадают', 'photos are not saved in templates', 'suratlar shablonga kirmaydi')}</p>
+      <div class="row"><button class="btn">${tr('Сохранить', 'Save', 'Saqlash')}<span class="arr">${ICON.check}</span></button><button type="button" class="pill ghosty" data-close>${t('set.cancel')}</button></div>
+    </form>`);
+  const f = $('#tplf', sheet);
+  f.onsubmit = e => {
+    e.preventDefault();
+    const name = f.name.value.trim();
+    if (!name) { f.name.focus(); return; }
+    Store.saveTemplate(name, m, items);
+    UI.closeModal();
+    UI.toast(tr(`Шаблон «${name}» сохранён`, `Template “${name}” saved`, `“${name}” shabloni saqlandi`));
+    onDone && onDone();
+  };
+}
+// добавить шаблон в приём пищи; возвращает id новых записей
+function tplApply(id, key, meal, rerender) {
+  const tpl = Store.state.templates.find(x => x.id === id);
+  if (!tpl) return [];
+  const added = Store.useTemplate(tpl, key, meal);
+  UI.toast(`${tpl.name} → ${t('meal.' + meal)}`, { action: t('res.undo'), onAction: () => { const d = Store.day(key); d.meals[meal] = d.meals[meal].filter(x => !added.includes(x.id)); Store.save(); rerender && rerender(); } });
+  return added;
 }
 
 /* ---------- views ---------- */
@@ -751,7 +803,9 @@ Views.diary = {
     const d0 = parseKey(key); const dow = (d0.getDay() + 6) % 7;
     const weekKeys = Array.from({ length: 7 }, (_, i) => addDays(key, i - dow));
     const wdFmt = { format: d => fmtDate(d, { weekday: 'short' }) };
-    const extra = [['fiber_g', 'min'], ['sugar_g', 'max'], ['sat_fat_g', 'max'], ['sodium_mg', 'max'], ['cholesterol_mg', 'max']];
+    const watch = Store.state.settings.watch || [];
+    // отслеживаемые минимумы (белок) — первыми, затем клетчатка и пределы
+    const extra = [...watch.filter(k => k === 'protein_g'), 'fiber_g', 'sugar_g', 'sat_fat_g', 'sodium_mg', 'cholesterol_mg'];
     return `
     <section class="diary-hero">
       <div class="ghost outline" aria-hidden="true"><div class="track"><span>${t('app.diary')} · ${t('d.day')} ${String(dayNumber()).padStart(3, '0')} · </span><span>${t('app.diary')} · ${t('d.day')} ${String(dayNumber()).padStart(3, '0')} · </span></div></div>
@@ -789,10 +843,11 @@ Views.diary = {
           const v = tot[k], tg = target(k) || 1;
           return `<div class="macro"><div class="top-l"><b>${t('n.' + k)}</b><span class="num">${fmt(v)} / ${fmt(tg)} ${t('u.g')}</span></div><div class="bar"><i class="${v > tg * 1.1 ? 'over' : ''}" data-w="${clamp(v / tg, 0, 1) * 100}%"></i></div></div>`;
         }).join('')}
-        <div class="chips">${extra.map(([k, kind]) => {
-          const v = tot[k], tg = target(k);
-          const bad = tg && (kind === 'max' ? v > tg : false);
-          return `<span class="pill ${bad ? 'warn' : ''}" title="${t('n.' + k)}"><span class="tick">${bad ? '!' : ICON.check}</span>${t('n.' + k)} <b class="num">${fmt(v, k.endsWith('_mg') ? 0 : 1)}</b><span class="muted">/ ${fmt(tg)} ${nUnit(k)}</span></span>`;
+        <div class="chips">${extra.map(k => {
+          const v = tot[k], tg = target(k), st = nutrientState(k, v);
+          const bad = st === 'over', near = st === 'near', short = NUTRIENT_RULE[k] === 'min' && st !== 'done';
+          const left = short && watch.includes(k) && tg ? ` <span class="muted">· ${tr('ещё', 'to go', 'yana')} ${fmt(tg - v)}</span>` : '';
+          return `<span class="pill ${bad ? 'warn' : near ? 'near' : ''} ${watch.includes(k) ? 'watched' : ''}" title="${t('n.' + k)}${near ? ' — ' + tr('почти предел', 'close to the limit', 'chegaraga yaqin') : ''}"><span class="tick ${short ? 'empty' : ''}">${bad || near ? '!' : short ? '' : ICON.check}</span>${t('n.' + k)} <b class="num">${fmt(v, k.endsWith('_mg') ? 0 : 1)}</b><span class="muted">/ ${fmt(tg)} ${nUnit(k)}</span>${left}</span>`;
         }).join('')}</div>
       </div>
     </section>
@@ -827,7 +882,14 @@ Views.diary = {
       Store.save();
       waterUpdate(wsec, key);
     });
+    const rerender = () => { const y = scrollY; Router.silent = true; Router.render().then(() => scrollTo(0, y)); };
     el.addEventListener('click', e => {
+      const sv = e.target.closest('[data-savetpl]'), us = e.target.closest('[data-usetpl]');
+      if (sv) { e.stopPropagation(); tplSaveSheet(key, sv.dataset.savetpl, rerender); return; }
+      if (us) {
+        e.stopPropagation();
+        Views.diary.flash = tplApply(us.dataset.usetpl, key, us.dataset.meal, rerender); rerender(); return;
+      }
       const b = e.target.closest('[data-copy]'); if (!b) return;
       e.stopPropagation();
       const m = b.dataset.copy, prev = Store.peekDay(addDays(key, -1));
@@ -900,6 +962,7 @@ function diaryMood(tot, tk, key) {
 function mealCard(key, m, day, i) {
   const items = day ? day.meals[m] : [];
   const prev = Store.peekDay(addDays(key, -1)), prevItems = prev ? prev.meals[m] : [];
+  const tpls = Store.state.templates.filter(x => x.meal === m).slice(0, 2);
   const n = sumN(items);
   const [bx, by] = MEAL_BLOB[m];
   return `<article class="meal rv-card" style="--d:${i}">
@@ -912,10 +975,11 @@ function mealCard(key, m, day, i) {
       }).join('')}</ul>
       <div class="mono muted">${macroLine(n)}</div>`
       : `<div class="empty"><span class="serif">${t('d.empty')}</span><span class="hint">${t('d.empty.hint')}</span></div>`}
+      ${!items.length ? tpls.map(x => `<button class="pill copy-prev" data-usetpl="${x.id}" data-meal="${m}"><span class="tick">${ICON.bookmark}</span>${esc(x.name)} <span class="muted mono">${fmt(tplKcal(x))} ${t('u.kcal')}</span></button>`).join('') : ''}
       ${!items.length && prevItems.length && key <= todayKey() ? `<button class="pill copy-prev" data-copy="${m}" title="${esc(prevItems.map(x => x.name).join(', '))}"><span class="tick">${ICON.plus}</span>${key === todayKey() ? tr('Как вчера', 'Same as yesterday', 'Kechagidek') : tr('Как днём раньше', 'Same as the day before', 'Oldingi kundagidek')} <span class="muted mono">${fmt(sumN(prevItems).kcal)} ${t('u.kcal')}</span></button>` : ''}
       <div class="foot">
         <a class="pill" href="#/add?date=${key}&meal=${m}">${ICON.plus.replace('<svg', '<svg width="14" height="14"')} ${t('foods.add')}</a>
-        ${items.length ? `<a class="link" href="#/meal/${key}/${m}" style="margin-left:auto">${t('d.more')}</a>` : ''}
+        ${items.length ? `<button class="icon-btn sm tpl-save" data-savetpl="${m}" aria-label="${tplT.save()}" title="${tplT.save()}">${ICON.bookmark}</button><a class="link" href="#/meal/${key}/${m}" style="margin-left:auto">${t('d.more')}</a>` : ''}
       </div>
     </div>
   </article>`;
@@ -951,6 +1015,8 @@ Views.add = {
           ${ai ? '' : `<div class="callout" style="font-size:14px">${t('add.noai')} <a class="link" href="#/settings">${t('nav.settings')}</a></div>`}
         </div>
         <div class="quick">
+          <div class="card rv tplcard" style="--d:1" id="tplcard"><div class="sec-head" style="margin:0"><span class="kicker">${tplT.title()}</span>${Store.state.templates.length ? `<button class="link" id="tpledit" aria-pressed="false">${tr('Изменить', 'Edit', 'Tahrirlash')}</button>` : ''}</div>
+            <div class="list" style="margin-top:12px">${Store.state.templates.length ? Store.state.templates.map(x => `<span class="tpl-item"><button class="pill" data-tpl="${x.id}"><span class="tick">${ICON.bookmark}</span>${esc(x.name)} <span class="muted mono">${fmt(tplKcal(x))} ${t('u.kcal')}</span></button><button class="icon-btn sm tpl-del" data-tpldel="${x.id}" aria-label="${tr('Удалить шаблон', 'Delete template', 'Shablonni o‘chirish')} ${esc(x.name)}" hidden>${ICON.x}</button></span>`).join('') : `<p class="muted" style="margin:0">${tr('Сохрани приём пищи шаблоном — закладка в карточке приёма на экране дня. Потом он добавляется одним нажатием.', 'Save a meal as a template with the bookmark on its card in the diary, then add it in one tap.', 'Ovqatni kundalikdagi kartochkadagi xatcho‘p bilan shablon qilib saqlang — keyin bir bosishda qo‘shiladi.')}</p>`}</div></div>
           <div class="card rv" style="--d:2"><span class="kicker">${t('add.recent')}</span>
             <div class="list" style="margin-top:12px">${recent.length ? recent.map((x, i) => `<button class="pill" data-rec="${i}">${esc(x.name)} <span class="muted mono">${fmtMass(x.grams)}</span></button>`).join('') : `<p class="muted" style="margin:0">${t('foods.empty.recent')}</p>`}</div></div>
           <div class="card rv" style="--d:3"><span class="kicker">${t('add.my')}</span>
@@ -1008,6 +1074,17 @@ Views.add = {
 
     $('#manual', el).onclick = () => searchSheet({ title: t('add.manual'), query: s.text, onPick: it => { UI.closeModal(); setTimeout(() => logSheet(it, { date: s.date, meal: s.meal, onDone: (d) => { Router.go(`#/day/${d}`); } }), 450); } });
     el.querySelector('.quick').onclick = e => {
+      const ed = e.target.closest('#tpledit');
+      if (ed) { const on = ed.getAttribute('aria-pressed') !== 'true'; ed.setAttribute('aria-pressed', on); ed.textContent = on ? tr('Готово', 'Done', 'Tayyor') : tr('Изменить', 'Edit', 'Tahrirlash'); $$('[data-tpldel]', el).forEach(x => x.hidden = !on); return; }
+      const td = e.target.closest('[data-tpldel]');
+      if (td) {
+        const i = Store.state.templates.findIndex(x => x.id === td.dataset.tpldel), tpl = Store.state.templates[i];
+        Store.state.templates.splice(i, 1); Store.save(); td.parentElement.remove();
+        UI.toast(tr(`Шаблон «${tpl.name}» удалён`, `Template “${tpl.name}” deleted`, `“${tpl.name}” shabloni o‘chirildi`), { action: t('res.undo'), onAction: () => { Store.state.templates.splice(i, 0, tpl); Store.save(); Router.silent = true; Router.render(); } });
+        return;
+      }
+      const tb = e.target.closest('[data-tpl]');
+      if (tb) { tplApply(tb.dataset.tpl, s.date, s.meal, () => { Router.silent = true; Router.render(); }); return; }
       const r = e.target.closest('[data-rec]'), m = e.target.closest('[data-my]');
       let it = null;
       if (r) { const x = Store.state.recent[Number(r.dataset.rec)]; it = makeItem({ name: x.name, grams: x.grams, per100: x.per100, source: x.source, foodId: x.foodId, confidence: 1, grams_source: 'user', origin: 'copy' }); }
@@ -1181,6 +1258,7 @@ Views.result = {
           <div class="ritems" id="ritems" style="margin-top:${d.questions.length ? 10 : 0}px">${d.items.map((it, i) => ritemHtml(it, i)).join('')}</div>
           <div class="row" style="margin-top:12px"><button class="pill ghosty" id="additem">${ICON.plus.replace('<svg', '<svg width="14" height="14"')} ${t('res.additem')}</button></div>
           <div class="totals" id="totals"></div>
+          <div id="rlim" aria-live="polite" style="margin-top:10px"></div>
           <p class="disc">${t('res.disclaimer')}</p>
         </div>
       </div>`;
@@ -1196,6 +1274,7 @@ Views.result = {
         <span class="spacer"></span>
         <button class="btn lime big" id="save" ${d.items.length ? '' : 'disabled'}>${t('res.add')}<span class="arr">${ICON.arrow}</span></button>`;
       $('#save', el).onclick = save;
+      $('#rlim', el).innerHTML = limitsHtml(limitCheck(d.date, n));
       $('h1', el).setAttribute('aria-label', `${itemsLabel(d.items.length)}`);
     };
     const updRow = (row, it) => {
@@ -1310,6 +1389,7 @@ Views.meal = {
       <span class="kicker">${t('meal.details')} · ${esc(relDay(key))}</span>
       <div class="datebar" style="margin-top:12px"><h1 class="h1">${UI.split(t('meal.' + m), 'hoverable')}</h1>
         <div class="row"><a class="btn light" href="#/day/${key}">${t('nav.diary')}<span class="arr">${ICON.left}</span></a>
+        ${items.length ? `<button class="btn light" id="savetpl">${tplT.save()}<span class="arr">${ICON.bookmark}</span></button>` : ''}
         ${key !== todayKey() && items.length ? `<button class="btn" id="copy">${t('meal.copy')}<span class="arr">${ICON.arrow}</span></button>` : ''}</div></div>
       <div class="res">
         <div class="photos rv">
@@ -1334,6 +1414,8 @@ Views.meal = {
     if (ph) PhotoDB.get(ph.photoId).then(src => { const img = $('#mphoto', el); if (img) { if (src) img.src = src; else img.remove(); } });
     const mi = $('#mitems', el);
     mi && (mi.onclick = e => { const b = e.target.closest('[data-item]'); if (b) itemSheet(key, b.dataset.item, () => { Router.silent = true; Router.render(); }); });
+    const st = $('#savetpl', el);
+    st && (st.onclick = () => tplSaveSheet(key, m));
     const c = $('#copy', el);
     c && (c.onclick = () => {
       Store.addItems(todayKey(), m, items.map(it => { const o = Object.assign({}, it, { origin: 'copy' }); delete o.photoId; return o; }));
@@ -1659,7 +1741,7 @@ Views.foods = {
       if (b.dataset.log !== undefined) { const f = s.myFoods[Number(b.dataset.log)]; logSheet({ name: f.name, grams: f.portion || 100, per100: f.per100, source: 'user', confidence: 1, grams_source: 'user' }); }
       if (b.dataset.delmy !== undefined) { const i = Number(b.dataset.delmy), f = s.myFoods[i]; s.myFoods.splice(i, 1); Store.save(); Router.silent = true; Router.render(); UI.toast(t('res.deleted'), { action: t('res.undo'), onAction: () => { s.myFoods.splice(i, 0, f); Store.save(); Router.silent = true; Router.render(); } }); }
       if (b.dataset.logr !== undefined) { const x = s.recent[Number(b.dataset.logr)]; logSheet({ name: x.name, grams: x.grams, per100: x.per100, source: x.source, foodId: x.foodId, confidence: 1, grams_source: 'user', origin: 'copy', opts: x.opts }); }
-      if (b.dataset.tomy !== undefined) { const x = s.recent[Number(b.dataset.tomy)]; s.myFoods.unshift({ id: uid(), name: x.name, per100: Object.assign({}, x.per100), portion: Math.round(x.grams) }); Store.save(); UI.toast(t('foods.saved')); }
+      if (b.dataset.tomy !== undefined) { const x = s.recent[Number(b.dataset.tomy)]; UI.toast(Store.saveMyFood({ name: x.name, per100: x.per100, portion: x.grams }) ? t('foods.saved') : tr('Уже есть в «Моих продуктах»', 'Already in My foods', '“Mening mahsulotlarim”da bor')); }
     });
     const nf = $('#newfood', el);
     nf && (nf.onclick = () => newFoodSheet());
@@ -1772,8 +1854,11 @@ Views.settings = {
         </form>
 
         <form class="card rv" id="ftg" style="--d:1"><h3 class="h3">${t('set.targets')}</h3>
-          <div class="tgrid">${NUTRIENT_KEYS.map(k => `<div class="tcell ${k === 'kcal' ? 'hero' : ''}"><label>${t('n.' + k)}, ${nUnit(k)}</label><input type="number" name="${k}" value="${tg[k] ?? ''}" aria-label="${t('n.' + k)}, ${nUnit(k)}" style="${k === 'kcal' ? '' : 'font-size:28px'}"></div>`).join('')}</div>
+          <div class="tgrid">${NUTRIENT_KEYS.map(k => `<div class="tcell ${k === 'kcal' ? 'hero' : ''}"><label>${t('n.' + k)}, ${nUnit(k)} <span class="rule">${ruleLabel(k)}</span></label><input type="number" name="${k}" value="${tg[k] ?? ''}" aria-label="${t('n.' + k)}, ${nUnit(k)}" style="${k === 'kcal' ? '' : 'font-size:28px'}"></div>`).join('')}</div>
           <div id="tgwarn"></div>
+          <div class="field"><span>${tr('Следить и предупреждать', 'Watch and warn me', 'Kuzatish va ogohlantirish')}</span>
+            <div class="row" id="watch" style="gap:8px">${WATCHABLE.map(k => `<button type="button" class="pill" data-watch="${k}" aria-pressed="${(st.watch || []).includes(k)}">${t('n.' + k)}</button>`).join('')}</div>
+            <span class="mono muted" style="font-size:12px">${tr('Для пределов — предупреждение ещё до записи и отметка на экране дня с 90\u00a0%. Для белка и клетчатки — сколько ещё осталось.', 'For limits: a warning before logging and a mark in the diary from 90%. For protein and fiber: how much is left.', 'Chegaralar uchun — yozishdan oldin ogohlantirish va 90\u00a0% dan kundalikda belgi. Oqsil va kletchatka uchun — qancha qolgani.')}</span></div>
           <div class="row"><button class="btn">${t('set.save')}<span class="arr">${ICON.check}</span></button><button type="button" class="pill ghosty" id="recalc">${t('set.recalc')}</button><span class="mono muted">${tg.source === 'manual' ? 'manual' : 'auto · ' + t('onb.formula')}</span></div>
         </form>
 
@@ -1822,6 +1907,12 @@ Views.settings = {
       s.profile = p;
       if (s.targets && s.targets.source !== 'manual' && autoTargetsAllowed(p)) s.targets = calcTargets(p).targets;
       Store.save(); UI.toast(t('set.saved')); reload();
+    };
+    $('#watch', el).onclick = e => {
+      const b = e.target.closest('[data-watch]'); if (!b) return;
+      const on = b.getAttribute('aria-pressed') !== 'true', k = b.dataset.watch;
+      s.settings.watch = on ? [...new Set([...s.settings.watch, k])] : s.settings.watch.filter(x => x !== k);
+      b.setAttribute('aria-pressed', on); Store.save();
     };
     const tgf = $('#ftg', el);
     const warn = () => { const k = Number(tgf.kcal.value), min = minKcal((s.profile || {}).sex); $('#tgwarn', el).innerHTML = k && k < min ? `<div class="callout warn">${t('set.low', { n: min })}</div>` : ''; };

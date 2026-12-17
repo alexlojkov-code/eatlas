@@ -843,3 +843,28 @@ input[type=range]::-moz-range-thumb { width: 18px; height: 18px; border-radius: 
 .report .r-meta { font-family: var(--mono); font-size: 11px; color: #9aa0ae; margin: 0; }
 :root[data-theme="dark"] .gl { background: #2C2E34; }
 :root[data-theme="dark"] .gl::after { background-color: var(--lime); background-image: repeating-linear-gradient(-45deg, rgba(0,0,0,0) 0 6px, rgba(0,0,0,.18) 6px 12px); }
+
+/* ---------- шаблоны приёмов пищи ---------- */
+.tpl-item { display: inline-flex; align-items: center; gap: 4px; max-width: 100%; }
+.tpl-item .pill { max-width: 100%; min-width: 0; text-align: left; }
+.tpl-del { background: var(--pill-warn); color: var(--warn); }
+.tpl-del:hover { background: var(--warn); color: #fff; }
+.meal .tpl-save { background: var(--bg); }
+.meal .tpl-save svg { width: 14px; height: 14px; }
+.meal .copy-prev, .tpl-item .pill { max-width: 100%; text-align: left; white-space: normal; overflow-wrap: anywhere; }
+.tpl-prev { max-height: 240px; overflow: auto; }
+.tpl-prev li { display: flex; justify-content: space-between; gap: 12px; padding: 8px 10px; border-radius: 10px; background: var(--bg); font-size: 14px; }
+.tpl-prev li + li { margin-top: 4px; }
+#imy[aria-pressed="true"] { background: var(--lime); color: #0B0B0C; }
+
+/* ---------- цели по нутриентам ---------- */
+.limits { display: grid; gap: 6px; }
+.lim { margin: 0; display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; border-radius: 12px; font-size: 14px; line-height: 1.35; background: var(--bg); }
+.lim .tick { width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; flex: none; font-weight: 700; font-size: 13px; background: var(--lime); color: #0B0B0C; }
+.lim.over { background: var(--pill-warn); }
+.lim.over .tick { background: var(--warn); color: #fff; }
+.pill.near { border-color: var(--warn); }
+.pill.near .tick { background: var(--pill-warn); color: var(--warn); }
+.tcell .rule { display: block; font-family: var(--mono); font-size: 10px; color: var(--mute); text-transform: none; letter-spacing: 0; margin-top: 2px; }
+.pill .tick.empty { background: var(--bg-2); box-shadow: inset 0 0 0 1.5px var(--line); }
+.meal .copy-prev .mono, .tpl-item .pill .mono { white-space: nowrap; overflow-wrap: normal; }

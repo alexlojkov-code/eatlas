@@ -22,12 +22,13 @@ const defaultState = () => ({
   version: 1,
   profile: null,
   targets: null,
-  settings: { lang: /^uz\b/i.test((typeof navigator !== 'undefined' && navigator.language) || '') ? 'uz' : 'ru', mass: 'g', body: 'kg', apiKey: '', model: 'gemini-3.8-flash', photoPolicy: '30', theme: 'auto', glassMl: 250, waterGoal: 0, onboarded: false, createdAt: Date.now() },
+  settings: { lang: /^uz\b/i.test((typeof navigator !== 'undefined' && navigator.language) || '') ? 'uz' : 'ru', mass: 'g', body: 'kg', apiKey: '', model: 'gemini-3.8-flash', photoPolicy: '30', theme: 'auto', glassMl: 250, waterGoal: 0, watch: ['sugar_g', 'sat_fat_g', 'sodium_mg'], onboarded: false, createdAt: Date.now() },
   days: {},
   myFoods: [],
   recent: [],
   weights: [],
   chat: [],
+  templates: [],
 });
 
 /* Приводит состояние (из localStorage, резервной копии или облака) к ожидаемой форме:
@@ -50,8 +51,14 @@ function sanitizeState(st) {
   st.recent = arr(st.recent).filter(x => x && x.name && Number(x.grams) > 0);
   st.weights = arr(st.weights).filter(w => w && Number(w.kg) > 0 && isFinite(Number(w.kg)));
   st.chat = arr(st.chat).filter(x => x && typeof x.text === 'string');
+  st.templates = arr(st.templates).filter(x => x && x.name && Array.isArray(x.items)).map(x => ({
+    id: String(x.id || uid()), name: String(x.name).slice(0, TPL_NAME_MAX), meal: MEALS.includes(x.meal) ? x.meal : 'breakfast', at: Number(x.at) || 0,
+    items: x.items.filter(it => it && it.name && Number(it.grams) > 0 && isFinite(Number(it.grams))).slice(0, TPL_ITEMS_MAX)
+      .map(it => ({ name: String(it.name), grams: Number(it.grams), per100: obj(it.per100), source: typeof it.source === 'string' ? it.source : 'user', foodId: it.foodId || null, opts: it.opts || null })),
+  })).filter(x => x.items.length).slice(0, TPL_MAX);
   st.settings = Object.assign(defaultState().settings, obj(st.settings));
   st.settings.glassMl = GLASS_SIZES.includes(Number(st.settings.glassMl)) ? Number(st.settings.glassMl) : 250;
+  st.settings.watch = Array.isArray(st.settings.watch) ? [...new Set(st.settings.watch.filter(k => WATCHABLE.includes(k)))] : defaultState().settings.watch;
   st.settings.waterGoal = clamp(Math.round(Number(st.settings.waterGoal) || 0), 0, WATER_MAX);
   const wr = obj(st.weekReport);
   st.weekReport = wr.data && /^\d{4}-\d{2}-\d{2}$/.test(wr.to || '') ? wr : null;
@@ -96,6 +103,26 @@ const Store = {
     r.unshift({ name: it.name, grams: it.grams, per100: it.per100, source: it.source, foodId: it.foodId || null, opts: it.opts || null });
     this.state.recent = r.slice(0, 40);
   },
+  // «Мои продукты» без дублей: одно название — одна запись. false — уже сохранено.
+  saveMyFood({ name, per100, portion }) {
+    if (this.hasMyFood(name)) return false;
+    this.state.myFoods.unshift({ id: uid(), name, per100: Object.assign({}, per100), portion: Math.round(portion) || 100 });
+    this.save();
+    return true;
+  },
+  hasMyFood(name) { const n = String(name).trim().toLowerCase(); return this.state.myFoods.some(f => String(f.name).trim().toLowerCase() === n); },
+  // шаблон приёма пищи: набор записей с массами, добавляется одним нажатием
+  saveTemplate(name, meal, items) {
+    const tpl = { id: uid(), name: String(name).trim().slice(0, TPL_NAME_MAX), meal, at: Date.now(),
+      items: items.slice(0, TPL_ITEMS_MAX).map(it => ({ name: it.name, grams: it.grams, per100: Object.assign({}, it.per100), source: it.source, foodId: it.foodId || null, opts: it.opts || null })) };
+    this.state.templates = [tpl].concat(this.state.templates).slice(0, TPL_MAX);
+    this.save();
+    return tpl;
+  },
+  useTemplate(tpl, key, meal) {
+    this.addItems(key, meal, tpl.items.map(it => makeItem(Object.assign({}, it, { confidence: 1, grams_source: 'user', origin: 'template' }))));
+    return this.day(key).meals[meal].slice(-tpl.items.length).map(x => x.id);
+  },
   findItem(key, itemId) {
     const day = this.peekDay(key);
     if (!day) return null;
@@ -111,6 +138,33 @@ const Store = {
     return PhotoDB.clear();
   },
 };
+
+const TPL_MAX = 40, TPL_ITEMS_MAX = 30, TPL_NAME_MAX = 60;
+const tplKcal = tpl => Math.round(sumN(tpl.items).kcal);
+
+/* ---------- цели по нутриентам ---------- */
+// max — предел (не больше), min — минимум (не меньше), band — ориентир
+const NUTRIENT_RULE = { kcal: 'max', protein_g: 'min', fat_g: 'band', carbs_g: 'band', fiber_g: 'min', sugar_g: 'max', sat_fat_g: 'max', sodium_mg: 'max', cholesterol_mg: 'max' };
+const WATCHABLE = ['sugar_g', 'sat_fat_g', 'sodium_mg', 'cholesterol_mg', 'kcal', 'protein_g', 'fiber_g'];
+const NEAR = 0.9; // с 90 % предела — «почти»
+// что станет с отслеживаемыми пределами за день, если добавить add (сумма нутриентов)
+function limitCheck(key, add) {
+  const tg = Store.state.targets || {}, now = dayTotals(key), out = [];
+  for (const k of Store.state.settings.watch || []) {
+    if (NUTRIENT_RULE[k] !== 'max' || !(tg[k] > 0) || !(add[k] > 0)) continue;
+    const after = now[k] + add[k];
+    if (after >= tg[k] * NEAR) out.push({ k, now: now[k], after, tg: tg[k], state: after > tg[k] ? 'over' : 'near' });
+  }
+  return out;
+}
+// состояние нутриента за день относительно цели
+function nutrientState(k, v) {
+  const tg = (Store.state.targets || {})[k], rule = NUTRIENT_RULE[k];
+  if (!(tg > 0)) return 'ok';
+  if (rule === 'max') return v > tg ? 'over' : v >= tg * NEAR ? 'near' : 'ok';
+  if (rule === 'min') return v >= tg ? 'done' : 'ok';
+  return v > tg * 1.1 ? 'over' : 'ok';
+}
 
 /* ---------- вода ---------- */
 const GLASS_SIZES = [200, 250, 300, 500];

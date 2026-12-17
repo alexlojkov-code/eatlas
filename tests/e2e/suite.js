@@ -336,6 +336,61 @@ scenario('Приём пищи «как вчера»: копия без фото 
   expect(Store.peekDay(y).meals.breakfast.length === 2, 'вчерашний завтрак не должен меняться');
 });
 
+scenario('Шаблоны: сохранить приём, добавить одним нажатием, удалить', async () => {
+  await fresh();
+  Store.addItems(TODAY(), 'breakfast', [makeItem({ name: 'Овсянка', grams: 200, per100: { kcal: 90 } }), Object.assign(makeItem({ name: 'Кофе', grams: 250, per100: { kcal: 2 } }), { photoId: 'ph_test' })]);
+  await go('#/');
+  (await waitFor(() => $('[data-savetpl="breakfast"]'), 'закладка у завтрака')).click();
+  const f = await waitFor(() => $('#modal.open #tplf'), 'окно сохранения шаблона');
+  f.name.value = 'Мой завтрак';
+  f.querySelector('button.btn').click();
+  await waitFor(() => Store.state.templates.length === 1, 'шаблон сохранён');
+  const tpl = Store.state.templates[0];
+  expect(tpl.name === 'Мой завтрак' && tpl.meal === 'breakfast' && tpl.items.length === 2, 'шаблон сохранён неверно');
+  expect(tpl.items.every(x => !x.photoId && !x.id), 'в шаблоне не должно быть фото и id записей');
+  // в пустом завтраке завтрашнего дня шаблон предлагается сразу
+  const tomorrow = addDays(TODAY(), 1);
+  await go('#/day/' + tomorrow);
+  (await waitFor(() => $('[data-usetpl]'), 'шаблон в пустом завтраке')).click();
+  await waitFor(() => dayMeal('breakfast', tomorrow).length === 2, 'шаблон добавлен из дневника');
+  // экран добавления: шаблон в выбранный приём, отмена, удаление
+  addState = null;
+  await go(`#/add?date=${TODAY()}&meal=dinner`);
+  (await waitFor(() => $('[data-tpl]'), 'шаблон на экране добавления')).click();
+  await waitFor(() => dayMeal('dinner').length === 2, 'шаблон добавлен в ужин');
+  const undo = await waitFor(() => $$('#toasts .toast button').reverse().find(x => /Вернуть|Undo|Qaytarish/i.test(x.textContent)), 'кнопка отмены');
+  undo.click();
+  await waitFor(() => dayMeal('dinner').length === 0, 'добавление отменено');
+  expect(dayMeal('breakfast', tomorrow).length === 2, 'отмена не должна трогать другой день');
+  await go(`#/add?date=${TODAY()}&meal=dinner`);
+  (await waitFor(() => $('#tpledit'), 'кнопка «Изменить»')).click();
+  (await waitFor(() => $('[data-tpldel]:not([hidden])'), 'кнопка удаления шаблона')).click();
+  await waitFor(() => Store.state.templates.length === 0, 'шаблон удалён');
+});
+
+scenario('«В мои продукты» без дублей', async () => {
+  await fresh();
+  const it = makeItem({ name: 'Самса', grams: 120, per100: { kcal: 300 } });
+  expect(Store.saveMyFood({ name: it.name, per100: it.per100, portion: it.grams }), 'первое сохранение должно пройти');
+  expect(!Store.saveMyFood({ name: ' самса ', per100: it.per100, portion: 100 }), 'повтор с другим регистром не должен сохраниться');
+  expect(Store.state.myFoods.length === 1, 'в «Моих продуктах» должна быть одна запись');
+});
+
+scenario('Пределы: предупреждение до записи и отметка «почти» на экране дня', async () => {
+  await fresh();
+  Store.state.targets.sugar_g = 50; Store.state.settings.watch = ['sugar_g']; Store.save();
+  Store.addItems(TODAY(), 'breakfast', [makeItem({ name: 'Варенье', grams: 100, per100: { kcal: 260, sugar_g: 46 } })]);
+  await go('#/');
+  await waitFor(() => $$('.chips .pill.near').length === 1, 'сахар 46 из 50 — «почти предел»');
+  logSheet({ name: 'Конфета', grams: 20, per100: { kcal: 500, sugar_g: 60 }, source: 'user' });
+  const sh = await waitSheet();
+  await waitFor(() => $('#llim .lim.over', sh), 'предупреждение о превышении сахара в окне записи');
+  expect(/58/.test($('#llim', sh).textContent), 'должно быть показано, сколько сахара станет за день (58 г)');
+  Store.state.settings.watch = []; Store.save();
+  const g = $('#lg', sh); g.value = '21'; g.dispatchEvent(new Event('input'));
+  await waitFor(() => !$('#llim', sh).textContent.trim(), 'без отслеживания предупреждения нет');
+});
+
 scenario('Заметка дня сохраняется автоматически', async () => {
   await fresh();
   await go('#/');
