@@ -9,6 +9,7 @@ const ICON = {
   left: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg>',
   right: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5l7 7-7 7"/></svg>',
   camera: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.6"/></svg>',
+  barcode: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7V5h3M17 5h3v2M20 17v2h-3M7 19H4v-2"/><path d="M7.5 9v6M10.5 9v6M13 9v6M16.5 9v6"/></svg>',
   flip: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><path d="M9.5 12.5a2.8 2.8 0 0 1 5-1.4M14.5 14a2.8 2.8 0 0 1-5 1.4"/><path d="M14.6 9.8v1.5h-1.5M9.4 16.2v-1.5h1.5"/></svg>',
   image: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><rect x="3.5" y="4.5" width="17" height="15" rx="2.5"/><circle cx="9" cy="10" r="1.8"/><path d="M4 17l5-5 4 4 3-3 4 4"/></svg>',
   trash: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M10 7V4h4v3M6 7l1 13h10l1-13"/></svg>',
@@ -307,7 +308,7 @@ function searchSheet({ title, query = '', onPick }) {
   Catalog.load().then(run).catch(() => {}); // каталог догружается — результаты обновятся
 }
 
-function logSheet(tpl, { date = todayKey(), meal = guessMeal(), onDone } = {}) {
+function logSheet(tpl, { date = todayKey(), meal = guessMeal(), onDone, note } = {}) {
   let grams = tpl.grams || 100, m = meal;
   const liquid = !!(tpl.opts && tpl.opts.liquid);
   const sheet = UI.modal(`
@@ -315,6 +316,7 @@ function logSheet(tpl, { date = todayKey(), meal = guessMeal(), onDone } = {}) {
     <h2 class="h2" style="margin:10px 0 18px">${esc(tpl.name)}</h2>
     <div class="grid" style="gap:16px">
       ${tpl.source === 'estimate' || tpl.source === 'catalog_ai' ? `<div class="callout" id="lest" style="font-size:14px">${esc(tpl.source === 'estimate' ? t('cat.estNote', { basis: tpl.basis || '—' }) : t('cat.recipeNote'))}${aiReady() ? ` <button class="link" id="lai">${t('cat.refine')}</button>` : ''}</div>` : ''}
+      ${note ? `<div class="callout" style="font-size:14px">${note}</div>` : ''}
       ${dietHtml(tpl.diet)}
       <div class="row"><b class="h1 num" id="lk" style="font-size:72px">0</b><span class="mono muted">${t('u.kcal')}</span><span class="spacer"></span><span class="mono muted" id="lm"></span></div>
       <div id="llim" aria-live="polite"></div>
@@ -420,7 +422,7 @@ function itemSheet(date, itemId, onChange) {
   };
   $('#isrc', sheet).onclick = () => { UI.closeModal(); setTimeout(() => sourceSheet(it), 450); };
   $('#imy', sheet).onclick = e => {
-    if (!Store.saveMyFood({ name: it.name, per100: it.per100, portion: it.grams })) { UI.toast(tr('Уже есть в «Моих продуктах»', 'Already in My foods', '“Mening mahsulotlarim”da bor')); return; }
+    if (!Store.saveMyFood({ name: it.name, per100: it.per100, portion: it.grams, barcode: barcodeOf(it) })) { UI.toast(tr('Уже есть в «Моих продуктах»', 'Already in My foods', '“Mening mahsulotlarim”da bor')); return; }
     UI.toast(t('foods.saved'));
     const b = e.currentTarget; b.setAttribute('aria-pressed', 'true'); b.innerHTML = `${ICON.check.replace('<svg', '<svg width="14" height="14"')} ${tr('В моих продуктах', 'In my foods', 'Mening mahsulotlarimda')}`;
   };
@@ -1049,6 +1051,7 @@ Views.add = {
       const del = e.target.closest('[data-delph]');
       if (del) { s.photos.splice(Number(del.dataset.delph), 1); refresh(); return; }
       if (e.target.closest('[data-cam]')) return openCamera();
+      if (e.target.closest('[data-scan]')) return openScanner();
       if (e.target.closest('[data-gal]')) return $('#f-gal', el).click();
     };
     // камера: на телефоне — системная (снимает лучше), на компьютере — своя, через getUserMedia
@@ -1065,6 +1068,11 @@ Views.add = {
         },
       });
     };
+    const openScanner = () => barcodeSheet({
+      date: s.date, meal: s.meal,
+      onLabel: aiReady() ? openCamera : null,
+      onDone: d => Router.go(`#/day/${d}`),
+    });
     $('#f-gal', el).onchange = e => { addFiles(e.target.files); e.target.value = ''; };
     $('#f-cam', el).onchange = e => { addFiles(e.target.files); e.target.value = ''; };
     drop.ondragover = e => { e.preventDefault(); drop.classList.add('drag'); };
@@ -1171,11 +1179,201 @@ function cameraSheet({ left = 4, onPhotos, onFallback }) {
   start();
 }
 
+/* ===== Штрихкод: камера → цифры → Open Food Facts (через /api/food) ===== */
+const bcT = {
+  btn: () => tr('Штрихкод', 'Barcode', 'Shtrix-kod'),
+  title: () => tr('Наведи камеру на штрихкод', 'Point the camera at the barcode', 'Kamerani shtrix-kodga qarating'),
+  hint: () => tr('Держи упаковку ровно, штрихкод — целиком в рамке. Камера считает его сама.', 'Hold the pack steady with the whole barcode inside the frame. It scans by itself.', 'Qadoqni tekis tuting, shtrix-kod to‘liq ramkada bo‘lsin. Kamera o‘zi o‘qiydi.'),
+  manual: () => tr('Или введи цифры под штрихкодом', 'Or type the digits under the barcode', 'Yoki shtrix-kod ostidagi raqamlarni kiriting'),
+  find: () => tr('Найти', 'Find', 'Topish'),
+  code: () => tr('Штрихкод', 'Barcode', 'Shtrix-kod'),
+  remember: () => tr('в следующий раз найдётся сразу', 'next time it’s found instantly', 'keyingi safar darhol topiladi'),
+  searching: c => tr(`Ищем продукт ${c}…`, `Looking up ${c}…`, `${c} mahsuloti qidirilmoqda…`),
+  bad: () => tr('Это не похоже на штрихкод товара: нужно 8, 12 или 13 цифр. Проверь цифры под полосками.', 'That doesn’t look like a product barcode: it needs 8, 12 or 13 digits. Check the digits under the bars.', 'Bu mahsulot shtrix-kodiga o‘xshamaydi: 8, 12 yoki 13 ta raqam kerak. Chiziqlar ostidagi raqamlarni tekshiring.'),
+  notFound: () => tr('Этого продукта пока нет в открытой базе', 'This product isn’t in the open database yet', 'Bu mahsulot hozircha ochiq bazada yo‘q'),
+  incomplete: () => tr('Продукт есть в базе, но без пищевой ценности', 'The product is in the database, but without nutrition facts', 'Mahsulot bazada bor, lekin ozuqaviy qiymatisiz'),
+  notFoundD: () => tr('Добавь его сам — состав есть на этикетке. Сохраню вместе со штрихкодом, и в следующий раз он найдётся сразу.', 'Add it yourself from the label. I’ll save it with the barcode so it’s found instantly next time.', 'Uni yorliqdan o‘zingiz qo‘shing. Shtrix-kod bilan saqlayman — keyingi safar darhol topiladi.'),
+  addManual: () => tr('Ввести состав с этикетки', 'Enter nutrition from the label', 'Yorliqdan tarkibni kiritish'),
+  photoLabel: () => tr('Сфотографировать этикетку', 'Photograph the label', 'Yorliqni suratga olish'),
+  again: () => tr('Сканировать другой', 'Scan another', 'Boshqasini skanerlash'),
+  err: () => tr('Не удалось связаться с базой продуктов. Проверь интернет и попробуй ещё раз.', 'Couldn’t reach the food database. Check your connection and try again.', 'Mahsulotlar bazasiga ulanib bo‘lmadi. Internetni tekshirib, qayta urinib ko‘ring.'),
+  busy: () => tr('Слишком много запросов. Попробуй через несколько минут или введи состав вручную.', 'Too many requests. Try again in a few minutes or enter the nutrition yourself.', 'So‘rovlar juda ko‘p. Bir necha daqiqadan so‘ng urinib ko‘ring yoki tarkibni qo‘lda kiriting.'),
+  retry: () => tr('Повторить', 'Try again', 'Qayta urinish'),
+  torch: () => tr('Фонарик', 'Torch', 'Chiroq'),
+  note: (q) => tr(`Состав с упаковки из открытой базы Open Food Facts${q ? ` · упаковка ${q}` : ''}. Если цифры расходятся с этикеткой, верь этикетке.`, `Nutrition from the open Open Food Facts database${q ? ` · pack ${q}` : ''}. If it differs from the label, trust the label.`, `Tarkib ochiq Open Food Facts bazasidan${q ? ` · qadoq ${q}` : ''}. Yorliqdagidan farq qilsa, yorliqqa ishoning.`),
+  mine: () => tr('Из «Моих продуктов» по штрихкоду.', 'From My foods, matched by barcode.', '“Mening mahsulotlarim”dan, shtrix-kod bo‘yicha.'),
+};
+const BARCODE_FORMATS = ['ean_13', 'ean_8', 'upc_a', 'upc_e'];
+function validBarcode(code) {
+  if (!/^\d{8}$|^\d{12,14}$/.test(code)) return false;
+  const d = code.split('').map(Number), check = d.pop();
+  return (10 - (d.reverse().reduce((a, x, i) => a + x * (i % 2 ? 1 : 3), 0) % 10)) % 10 === check;
+}
+const barcodeOf = it => (it && typeof it.foodId === 'string' && it.foodId.startsWith('off:')) ? it.foodId.slice(4) : null;
+const loadScript = src => new Promise((ok, fail) => { const sc = document.createElement('script'); sc.src = src; sc.onload = ok; sc.onerror = fail; document.head.appendChild(sc); });
+
+/* Распознаватель: встроенный BarcodeDetector (Chrome, Android), иначе ZXing из js/vendor (iPhone, Firefox) — грузится только здесь */
+let _bcDecoder = null;
+function barcodeDecoder() {
+  return _bcDecoder ||= (async () => {
+    if ('BarcodeDetector' in window) {
+      try {
+        const sup = await BarcodeDetector.getSupportedFormats();
+        const formats = BARCODE_FORMATS.filter(f => sup.includes(f));
+        if (formats.length) { const det = new BarcodeDetector({ formats }); return async v => { const r = await det.detect(v); return r.length ? r[0].rawValue : null; }; }
+      } catch { /* перейдём на ZXing */ }
+    }
+    if (!window.ZXing) await loadScript('js/vendor/zxing.min.js?v=1');
+    const Z = window.ZXing, hints = new Map();
+    hints.set(Z.DecodeHintType.POSSIBLE_FORMATS, [Z.BarcodeFormat.EAN_13, Z.BarcodeFormat.EAN_8, Z.BarcodeFormat.UPC_A, Z.BarcodeFormat.UPC_E]);
+    hints.set(Z.DecodeHintType.TRY_HARDER, true);
+    const reader = new Z.MultiFormatReader(); reader.setHints(hints);
+    const c = document.createElement('canvas'), ctx = c.getContext('2d', { willReadFrequently: true });
+    return async v => {
+      const w = v.videoWidth, h = v.videoHeight; if (!w) return null;
+      // середина кадра, где рамка; не больше 960 точек по ширине — иначе на телефоне медленно
+      const sw = Math.round(w * 0.86), sh = Math.round(h * 0.56), k = Math.min(1, 960 / sw);
+      c.width = Math.round(sw * k); c.height = Math.round(sh * k);
+      ctx.drawImage(v, (w - sw) / 2, (h - sh) / 2, sw, sh, 0, 0, c.width, c.height);
+      const px = ctx.getImageData(0, 0, c.width, c.height).data, lum = new Uint8ClampedArray(c.width * c.height);
+      for (let i = 0; i < lum.length; i++) lum[i] = (px[i * 4] * 77 + px[i * 4 + 1] * 150 + px[i * 4 + 2] * 29) >> 8;
+      try { return reader.decode(new Z.BinaryBitmap(new Z.HybridBinarizer(new Z.RGBLuminanceSource(lum, c.width, c.height)))).getText(); }
+      catch { return null; } finally { reader.reset(); }
+    };
+  })().catch(e => { _bcDecoder = null; throw e; });
+}
+
+const _bcCache = new Map();
+async function lookupBarcode(code) {
+  if (_bcCache.has(code)) return _bcCache.get(code);
+  const r = await fetch('/api/food?code=' + code, { headers: { 'x-nl': '1' } });
+  if (r.status === 404) return { notFound: true };
+  if (!r.ok) throw Object.assign(new Error('lookup failed'), { status: r.status });
+  const p = await r.json();
+  _bcCache.set(code, p);
+  return p;
+}
+function barcodeItem(p) {
+  const lang = Store.state.settings.lang, n = p.names || {};
+  let name = n[lang] || n.ru || n.any || n.en || n.uz || '';
+  const flat = x => String(x).toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
+  const brand = (p.brand || '').split(/\s+/)[0];
+  if (!name) name = p.brand || `${bcT.code()} ${p.code}`;
+  else if (brand && !flat(name).includes(flat(brand))) name += ` (${p.brand})`;
+  return {
+    name: name.slice(0, 80), grams: p.serving || (p.pack && p.pack <= (p.liquid ? 600 : 100) ? p.pack : 100), // целиком — только бутылка/банка или батончик
+    per100: Object.assign(emptyN(), p.per100), source: 'off', foodId: 'off:' + p.code,
+    confidence: 1, grams_source: 'user', origin: 'barcode',
+    opts: Object.assign({}, p.liquid ? { liquid: true } : {}, p.serving || p.pack ? { portion: p.serving || p.pack } : {}),
+  };
+}
+
+function barcodeSheet({ date = todayKey(), meal = guessMeal(), onDone, onLabel } = {}) {
+  let stream = null, closed = false, scanning = false, timer = 0, busy = false, decode = null;
+  const stop = () => { scanning = false; clearTimeout(timer); if (stream) stream.getTracks().forEach(x => x.stop()); stream = null; };
+  const sheet = UI.modal(`
+    <div class="kicker">${bcT.btn()}</div>
+    <h2 class="h2" style="margin:10px 0 14px">${bcT.title()}</h2>
+    <div class="cam scan" id="scam">
+      <video id="scv" playsinline autoplay muted></video>
+      <div class="scan-frame" aria-hidden="true"><i></i></div>
+      <div class="cam-msg" id="smsg">${t('cam.starting')}</div>
+      <button class="pill ghosty scan-torch" id="storch" aria-pressed="false" hidden>${bcT.torch()}</button>
+    </div>
+    <p class="mono muted" style="margin:0 0 14px;font-size:12px">${bcT.hint()}</p>
+    <form class="scan-form" id="sform" novalidate>
+      <label class="field"><span>${bcT.manual()}</span>
+        <span class="row" style="gap:8px;flex-wrap:nowrap"><input class="input mono" id="scode" inputmode="numeric" autocomplete="off" enterkeyhint="search" maxlength="14" placeholder="4 600000 000000" style="min-width:0;flex:1"><button class="btn" type="submit">${bcT.find()}</button></span>
+      </label>
+    </form>
+    <div id="sres" aria-live="polite"></div>`, { cls: 'camsheet', onClose: () => { closed = true; stop(); } });
+  const v = $('#scv', sheet), msg = $('#smsg', sheet), out = $('#sres', sheet), input = $('#scode', sheet);
+  const showMsg = (text, off = false) => { msg.textContent = text; msg.hidden = !text; $('#scam', sheet).classList.toggle('off', off); };
+  const result = html => { out.innerHTML = html; };
+
+  async function startCamera() {
+    if (!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia)) { showMsg(tr('Камера недоступна в этом браузере. Введи цифры ниже.', 'The camera isn’t available in this browser. Type the digits below.', 'Bu brauzerda kamera mavjud emas. Raqamlarni pastga kiriting.'), true); return; }
+    showMsg(t('cam.starting'));
+    const dec = barcodeDecoder(); // библиотека грузится, пока включается камера
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 } } });
+      if (closed) { stop(); return; }
+      v.srcObject = stream; await v.play().catch(() => {});
+      showMsg('');
+      const track = stream.getVideoTracks()[0], caps = track.getCapabilities ? track.getCapabilities() : {};
+      if (caps.torch) {
+        const tb = $('#storch', sheet); tb.hidden = false;
+        tb.onclick = () => { const on = tb.getAttribute('aria-pressed') !== 'true'; track.applyConstraints({ advanced: [{ torch: on }] }).then(() => tb.setAttribute('aria-pressed', on)).catch(() => {}); };
+      }
+    } catch (e) {
+      const denied = e.name === 'NotAllowedError' || e.name === 'SecurityError';
+      showMsg(denied ? tr('Нет доступа к камере. Разреши его в настройках браузера или введи цифры ниже.', 'No camera access. Allow it in the browser settings or type the digits below.', 'Kameraga ruxsat yo‘q. Uni brauzer sozlamalarida yoqing yoki raqamlarni pastga kiriting.') : tr('Камера не найдена или занята. Введи цифры ниже.', 'No camera found, or it’s busy. Type the digits below.', 'Kamera topilmadi yoki band. Raqamlarni pastga kiriting.'), true);
+      return;
+    }
+    try { decode = await dec; } catch { showMsg(tr('Не удалось включить распознавание. Введи цифры ниже.', 'Couldn’t start the scanner. Type the digits below.', 'Skanerni ishga tushirib bo‘lmadi. Raqamlarni pastga kiriting.'), true); return; }
+    scan();
+  }
+  // цикл распознавания: кадр раз в 160 мс, пока окно открыто и код не найден
+  function scan() {
+    if (!stream || !decode || closed) return;
+    scanning = true; clearTimeout(timer);
+    const tick = async () => {
+      if (!scanning || closed) return;
+      let code = null;
+      try { if (v.readyState >= 2) code = await decode(v); } catch { /* кадр не прочитался — пробуем следующий */ }
+      if (code && validBarcode(code) && scanning && !busy) {
+        scanning = false;
+        if (navigator.vibrate) navigator.vibrate(40);
+        $('#scam', sheet).classList.add('hit');
+        input.value = code;
+        find(code);
+        return;
+      }
+      timer = setTimeout(tick, 160);
+    };
+    tick();
+  }
+  const resume = () => { $('#scam', sheet).classList.remove('hit'); result(''); input.value = ''; scan(); };
+
+  const open = (item, note) => {
+    closed = true; stop(); UI.closeModal();
+    setTimeout(() => logSheet(item, { date, meal, onDone, note }), 450);
+  };
+  async function find(code) {
+    if (!validBarcode(code)) { result(`<div class="callout scan-res">${bcT.bad()}</div>`); input.focus(); scan(); return; }
+    const mine = Store.state.myFoods.find(f => f.barcode === code);
+    if (mine) return open({ name: mine.name, grams: mine.portion || 100, per100: mine.per100, source: 'user', confidence: 1, grams_source: 'user', origin: 'barcode' }, esc(bcT.mine()));
+    busy = true;
+    result(`<div class="scan-res row" style="gap:10px"><span class="spin" aria-hidden="true"></span><span>${esc(bcT.searching(code))}</span></div>`);
+    try {
+      const p = await lookupBarcode(code);
+      if (closed) return;
+      if (p.per100 && !p.incomplete) return open(barcodeItem(p), esc(bcT.note(p.quantity)));
+      const preName = p.notFound ? '' : barcodeItem(p).name;
+      result(`<div class="callout scan-res"><b>${p.notFound ? bcT.notFound() : bcT.incomplete()}</b>${preName ? `<br><span class="muted">${esc(preName)}</span>` : ''}<p style="margin:6px 0 12px">${bcT.notFoundD()}</p>
+        <div class="row" style="gap:8px"><button class="btn" id="smanual">${bcT.addManual()}</button>${onLabel ? `<button class="pill" id="slabel">${ICON.camera.replace('<svg', '<svg width="16" height="16"')} ${bcT.photoLabel()}</button>` : ''}<button class="link" id="sagain">${bcT.again()}</button></div></div>`);
+      $('#smanual', sheet).onclick = () => {
+        closed = true; stop(); UI.closeModal();
+        setTimeout(() => newFoodSheet({ name: preName, barcode: code, onSaved: f => logSheet({ name: f.name, grams: f.portion || 100, per100: f.per100, source: 'user', confidence: 1, grams_source: 'user', origin: 'barcode' }, { date, meal, onDone }) }), 450);
+      };
+      const sl = $('#slabel', sheet); sl && (sl.onclick = () => { closed = true; stop(); UI.closeModal(); setTimeout(onLabel, 450); });
+      $('#sagain', sheet).onclick = resume;
+    } catch (e) {
+      if (closed) return;
+      result(`<div class="callout scan-res">${e.status === 429 || e.status === 503 ? bcT.busy() : bcT.err()} <button class="link" id="sretry">${bcT.retry()}</button></div>`);
+      $('#sretry', sheet).onclick = () => find(code);
+    } finally { busy = false; }
+  }
+  $('#sform', sheet).onsubmit = e => { e.preventDefault(); const code = input.value.replace(/\D/g, ''); scanning = false; clearTimeout(timer); find(code); };
+  startCamera();
+  return sheet;
+}
+
 function photosHtml(photos) {
   if (!photos.length) return `<div>
     <div class="h3">${UI.split(tr('Перетащи фото сюда', 'Drop a photo here', 'Suratni shu yerga tashlang'))}</div>
     <p class="mono muted" style="margin:8px 0 0">JPEG · PNG · WebP · HEIC · ≤ 10 MB · ≤ 4</p>
-    <div class="acts"><button class="pill" data-gal>${ICON.image.replace('<svg', '<svg width="18" height="18"')} ${t('add.photo')}</button><button class="pill" data-cam>${ICON.camera.replace('<svg', '<svg width="18" height="18"')} ${t('add.camera')}</button></div></div>`;
+    <div class="acts"><button class="pill" data-gal>${ICON.image.replace('<svg', '<svg width="18" height="18"')} ${t('add.photo')}</button><button class="pill" data-cam>${ICON.camera.replace('<svg', '<svg width="18" height="18"')} ${t('add.camera')}</button><button class="pill" data-scan>${ICON.barcode.replace('<svg', '<svg width="18" height="18"')} ${bcT.btn()}</button></div></div>`;
   return `<div class="thumbs">${photos.map((p, i) => `<div class="thumb"><img src="${p.thumb}" alt=""><button data-delph="${i}" aria-label="${t('res.delete')}">${ICON.x}</button></div>`).join('')}${photos.length < 4 ? `<button class="thumb addmore" data-cam aria-label="${t('add.camera')}">${ICON.camera.replace('<svg', '<svg width="24" height="24"')}</button><button class="thumb addmore" data-gal aria-label="${t('add.photo')}">${ICON.plus.replace('<svg', '<svg width="22" height="22"')}</button>` : ''}</div>`;
 }
 
@@ -1760,11 +1958,12 @@ Views.foods = {
   },
 };
 
-function newFoodSheet() {
+function newFoodSheet({ name: preName = '', barcode = null, onSaved } = {}) {
   const sheet = UI.modal(`
     <div class="kicker">${t('foods.my')}</div><h2 class="h2" style="margin:10px 0 18px">${t('foods.new')}</h2>
     <div class="grid" style="gap:12px">
-      <label class="field"><span>${t('foods.name')}</span><input class="input" id="nf-name" maxlength="60"></label>
+      <label class="field"><span>${t('foods.name')}</span><input class="input" id="nf-name" maxlength="60" value="${esc(preName)}"></label>
+      ${barcode ? `<p class="mono muted" style="margin:0;font-size:12px">${bcT.code()} ${esc(barcode)} · ${bcT.remember()}</p>` : ''}
       <label class="field"><span>${t('foods.portion')}</span><input class="input" id="nf-portion" type="number" inputmode="decimal" value="100"></label>
       <span class="kicker">${t('foods.per100')}</span>
       <div class="tgrid">${NUTRIENT_KEYS.map(k => `<div class="tcell"><label>${t('n.' + k)}, ${nUnit(k)}</label><input type="number" inputmode="decimal" data-k="${k}" value="0" aria-label="${t('n.' + k)}, ${nUnit(k)}" style="font-size:26px"></div>`).join('')}</div>
@@ -1773,8 +1972,12 @@ function newFoodSheet() {
   $('#nf-save', sheet).onclick = () => {
     const name = $('#nf-name', sheet).value.trim(); if (!name) { UI.toast(t('err.range'), { err: true }); return; }
     const per100 = {}; $$('[data-k]', sheet).forEach(i => per100[i.dataset.k] = Math.max(0, Number(i.value) || 0));
-    Store.state.myFoods.unshift({ id: uid(), name, per100, portion: clamp(Number($('#nf-portion', sheet).value) || 100, 1, 5000) });
-    Store.save(); UI.closeModal(); UI.toast(t('foods.saved')); Router.silent = true; Router.render();
+    const food = { id: uid(), name, per100, portion: clamp(Number($('#nf-portion', sheet).value) || 100, 1, 5000) };
+    if (barcode) { Store.state.myFoods.forEach(f => { if (f.barcode === barcode) f.barcode = null; }); food.barcode = barcode; }
+    Store.state.myFoods.unshift(food);
+    Store.save(); UI.closeModal(); UI.toast(t('foods.saved'));
+    if (onSaved) { setTimeout(() => onSaved(food), 450); return; }
+    Router.silent = true; Router.render();
   };
 }
 

@@ -368,6 +368,67 @@ scenario('Шаблоны: сохранить приём, добавить одн
   await waitFor(() => Store.state.templates.length === 0, 'шаблон удалён');
 });
 
+scenario('Штрихкод: камера распознаёт код, продукт из базы, нет в базе → свой продукт', async () => {
+  await fresh();
+  const { ean13Canvas } = await import('./ean.js');
+  const realFetch = window.fetch, realGUM = navigator.mediaDevices && navigator.mediaDevices.getUserMedia;
+  const asked = [];
+  window.fetch = async (url, o) => {
+    const u = String(url);
+    if (!u.startsWith('/api/food')) return realFetch(url, o);
+    const code = new URL(u, location.origin).searchParams.get('code'); asked.push(code);
+    if (code === '3017620422003') return new Response(JSON.stringify({ code, names: { en: 'Nutella' }, brand: 'Ferrero', quantity: '400 g', serving: null, pack: 400, liquid: false, per100: { kcal: 539, protein_g: 6.3, fat_g: 30.9, carbs_g: 57.5, fiber_g: 0, sugar_g: 56.3, sat_fat_g: 10.6, sodium_mg: 43, cholesterol_mg: 0 } }), { status: 200, headers: { 'content-type': 'application/json' } });
+    return new Response('{}', { status: 404 });
+  };
+  const cam = ean13Canvas('3017620422003'), ctx = cam.getContext('2d');
+  const tick = setInterval(() => { ctx.fillStyle = 'rgba(0,0,0,0.002)'; ctx.fillRect(0, 0, 1, 1); }, 100);
+  const stream = cam.captureStream(15);
+  if (navigator.mediaDevices) navigator.mediaDevices.getUserMedia = async () => stream;
+  try {
+    addState = null;
+    await go(`#/add?date=${TODAY()}&meal=snack`);
+    (await waitFor(() => $('[data-scan]'), 'кнопка «Штрихкод»')).click();
+    const h = await waitFor(() => { const x = $('#modal.open h2'); return x && /Nutella/.test(x.textContent) && x; }, 'продукт распознан с камеры и найден', 12000);
+    expect(/Ferrero/.test(h.textContent), 'к названию добавляется производитель');
+    expect($('#lg').value === '100', 'большая банка по умолчанию — 100 г, а не вся упаковка');
+    expect(/Open Food Facts/.test($('#modal .callout').textContent), 'видно, откуда состав');
+    $('#lok').click();
+    await waitFor(() => dayMeal('snack').length === 1, 'продукт записан');
+    const it = dayMeal('snack')[0];
+    expect(it.source === 'off' && it.foodId === 'off:3017620422003' && Math.round(itemNutrients(it).kcal) === 539, 'запись с источником Open Food Facts и верной калорийностью');
+    // нет в базе: ввод цифр вручную → свой продукт со штрихкодом → в следующий раз находится сразу
+    if (navigator.mediaDevices) navigator.mediaDevices.getUserMedia = async () => { throw Object.assign(new Error('no'), { name: 'NotAllowedError' }); };
+    addState = null;
+    await go(`#/add?date=${TODAY()}&meal=snack`);
+    (await waitFor(() => $('[data-scan]'), 'кнопка «Штрихкод»')).click();
+    const input = await waitFor(() => $('#modal.open #scode'), 'поле для цифр');
+    input.value = '12345'; $('#sform').requestSubmit();
+    await waitFor(() => /8, 12|8, 12 yoki|8, 12 or/.test($('#sres').textContent), 'неверный код отклонён');
+    input.value = '4870200123450'; $('#sform').requestSubmit();
+    (await waitFor(() => $('#smanual'), 'предложение ввести состав')).click();
+    const nf = await waitFor(() => { const x = $('#modal.open #nf-name'); return x && x.closest('.sheet'); }, 'окно нового продукта');
+    expect(/4870200123450/.test(nf.textContent), 'в окне виден штрихкод');
+    nf.querySelector('#nf-name').value = 'Айран 1%'; nf.querySelector('[data-k=kcal]').value = '38';
+    nf.querySelector('#nf-save').click();
+    await waitFor(() => { const x = $('#modal.open h2'); return x && x.textContent === 'Айран 1%' && $('#lok'); }, 'сразу предлагается записать');
+    $('#lok').click();
+    await waitFor(() => dayMeal('snack').length === 2, 'свой продукт записан');
+    expect(Store.state.myFoods[0].barcode === '4870200123450', 'штрихкод сохранён в «Моих продуктах»');
+    const n = asked.length;
+    addState = null;
+    await go(`#/add?date=${TODAY()}&meal=snack`);
+    (await waitFor(() => $('[data-scan]'), 'кнопка «Штрихкод»')).click();
+    (await waitFor(() => $('#modal.open #scode'), 'поле для цифр')).value = '4870200123450'; $('#sform').requestSubmit();
+    await waitFor(() => { const x = $('#modal.open h2'); return x && x.textContent === 'Айран 1%'; }, 'найден в «Моих продуктах»');
+    expect(asked.length === n, 'свой продукт находится без запроса к базе');
+    UI.closeModal();
+  } finally {
+    clearInterval(tick); stream.getTracks().forEach(x => x.stop());
+    window.fetch = realFetch;
+    if (navigator.mediaDevices && realGUM) navigator.mediaDevices.getUserMedia = realGUM;
+  }
+});
+
 scenario('«В мои продукты» без дублей', async () => {
   await fresh();
   const it = makeItem({ name: 'Самса', grams: 120, per100: { kcal: 300 } });

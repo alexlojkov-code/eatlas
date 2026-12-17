@@ -868,3 +868,21 @@ input[type=range]::-moz-range-thumb { width: 18px; height: 18px; border-radius: 
 .tcell .rule { display: block; font-family: var(--mono); font-size: 10px; color: var(--mute); text-transform: none; letter-spacing: 0; margin-top: 2px; }
 .pill .tick.empty { background: var(--bg-2); box-shadow: inset 0 0 0 1.5px var(--line); }
 .meal .copy-prev .mono, .tpl-item .pill .mono { white-space: nowrap; overflow-wrap: normal; }
+
+/* Сканер штрихкода */
+.cam.scan { aspect-ratio: 16 / 10; }
+.scan-frame { position: absolute; inset: 22% 7%; border-radius: 14px; box-shadow: 0 0 0 999px rgba(11, 11, 12, .45); pointer-events: none; }
+.scan-frame::before, .scan-frame::after { content: ''; position: absolute; inset: 0; border-radius: 14px; border: 2px solid rgba(255, 255, 255, .85); }
+.scan-frame i { position: absolute; left: 6%; right: 6%; top: 50%; height: 2px; background: var(--lime); box-shadow: 0 0 12px var(--lime); animation: scanline 1.8s ease-in-out infinite alternate; }
+@keyframes scanline { from { transform: translateY(-34px); } to { transform: translateY(34px); } }
+.cam.scan.hit .scan-frame::after { border-color: var(--lime); }
+.cam.scan.hit .scan-frame i { animation: none; opacity: 0; }
+.scan-torch { position: absolute; right: 12px; bottom: 12px; background: rgba(11, 11, 12, .6); color: #fff; }
+.scan-torch[aria-pressed="true"] { background: var(--lime); color: #0b0b0c; }
+.scan-form { margin: 0 0 12px; }
+.scan-res { font-size: 15px; }
+.scan-res .row { flex-wrap: wrap; }
+.spin { width: 16px; height: 16px; border-radius: 50%; border: 2px solid var(--line); border-top-color: currentColor; animation: spin .8s linear infinite; flex: none; }
+@media (prefers-reduced-motion: reduce) { .scan-frame i { animation: none; } .spin { animation-duration: 2s; } }
+.cam.scan.off { aspect-ratio: auto; min-height: 120px; }
+.cam.scan.off .scan-frame, .cam.scan.off video { display: none; }

@@ -47,7 +47,7 @@ function sanitizeState(st) {
     days[k] = { meals, note: typeof d.note === 'string' ? d.note : '', water };
   }
   st.days = days;
-  st.myFoods = arr(st.myFoods).filter(f => f && f.name).map(f => Object.assign(f, { per100: obj(f.per100) }));
+  st.myFoods = arr(st.myFoods).filter(f => f && f.name).map(f => Object.assign(f, { per100: obj(f.per100), barcode: typeof f.barcode === 'string' && /^\d{8,14}$/.test(f.barcode) ? f.barcode : null }));
   st.recent = arr(st.recent).filter(x => x && x.name && Number(x.grams) > 0);
   st.weights = arr(st.weights).filter(w => w && Number(w.kg) > 0 && isFinite(Number(w.kg)));
   st.chat = arr(st.chat).filter(x => x && typeof x.text === 'string');
@@ -104,9 +104,9 @@ const Store = {
     this.state.recent = r.slice(0, 40);
   },
   // «Мои продукты» без дублей: одно название — одна запись. false — уже сохранено.
-  saveMyFood({ name, per100, portion }) {
+  saveMyFood({ name, per100, portion, barcode = null }) {
     if (this.hasMyFood(name)) return false;
-    this.state.myFoods.unshift({ id: uid(), name, per100: Object.assign({}, per100), portion: Math.round(portion) || 100 });
+    this.state.myFoods.unshift(Object.assign({ id: uid(), name, per100: Object.assign({}, per100), portion: Math.round(portion) || 100 }, barcode ? { barcode } : {}));
     this.save();
     return true;
   },
