@@ -1,5 +1,5 @@
 /* Eatlas — узбекские названия разделов каталога (латиница).
-   Порядок CATS и TAGS совпадает с cats/tags в catalog-data.js; названия самих блюд пока берутся из русского. */
+   Порядок CATS и TAGS совпадает с cats/tags в catalog-data.js. Узбекские названия самих блюд — в catalog-data.js (CATALOG.uz), базовых продуктов — в js/foods-uz.js. */
 const UZ_CATALOG = {
   // id группы → [название, регион]
   groups: {

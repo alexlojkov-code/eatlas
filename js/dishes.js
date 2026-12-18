@@ -36,6 +36,7 @@ FOOD_DB.push(...[
   ['manty', 'Манты', 'Manti', 'манты|мант|manti', [220,10,11,20,1,0.6,4.5,350,35], {piece:50}, 'recipe', 'UZ'],
   ['lagman', 'Лагман', 'Lagman', 'лагман|lagman', [110,6,4.5,12,1,1.5,1.5,380,15], {portion:350}, 'recipe', 'UZ'],
   ['samsa', 'Самса', 'Samsa', 'самс|samsa', [300,10,17,27,1.2,1,6,400,30], {piece:120}, 'recipe', 'UZ'],
+  ['obi_non', 'Лепёшка (нон)', 'Uzbek flatbread (non)', 'лепешк|лепёшк|нон|обинон|non|obi non|patir|flatbread', [270,8.5,3,52,2.2,2.5,0.8,480,5], {piece:250, slice:60}, 'recipe', 'UZ'],
   ['shurpa', 'Шурпа', 'Shurpa', 'шурп|shurpa|shorpa', [70,5,4,3.5,0.8,1,1.6,300,15], {portion:400}, 'recipe', 'UZ'],
   ['beshbarmak', 'Бешбармак', 'Beshbarmak', 'бешбармак|beshbarmak', [190,12,9,15,0.8,0.8,3.5,320,40], {portion:300}, 'recipe', 'KZ'],
   ['khachapuri', 'Хачапури по-аджарски', 'Adjarian khachapuri', 'хачапур|khachapuri', [290,12,15,27,1,1.5,8,500,110], {piece:300}, 'recipe', 'GE'],

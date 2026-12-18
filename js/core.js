@@ -261,7 +261,7 @@ function matchFood(query) {
   }
   return best;
 }
-const foodName = f => (Store.state.settings.lang === 'en' ? f.en : f.ru);
+const foodName = f => { const l = Store.state.settings.lang; return l === 'en' ? f.en : l === 'uz' && f.uz ? f.uz : f.ru; };
 
 function searchFoods(query, limit = 12) {
   const nq = normalize(query);
@@ -283,7 +283,9 @@ function searchFoods(query, limit = 12) {
 /* ---------- local text parser (без ИИ) ---------- */
 const NUM_WORDS = { 'один': 1, 'одна': 1, 'одно': 1, 'одну': 1, 'два': 2, 'две': 2, 'три': 3, 'четыре': 4, 'пять': 5, 'шесть': 6, 'половина': 0.5, 'половинка': 0.5, 'пол': 0.5, 'полтора': 1.5, 'полторы': 1.5, 'one': 1, 'two': 2, 'three': 3, 'four': 4, 'five': 5, 'half': 0.5, 'a': 1, 'an': 1,
   // узбекские (апостроф уже убран normalize: toʻrt → tort)
-  'bir': 1, 'ikki': 2, 'uch': 3, 'tort': 4, 'besh': 5, 'olti': 6, 'yarim': 0.5 };
+  'bir': 1, 'ikki': 2, 'uch': 3, 'tort': 4, 'besh': 5, 'olti': 6, 'yetti': 7, 'sakkiz': 8, 'yarim': 0.5,
+  // счётная форма с -ta: «ikkita somsa», «bitta non»
+  'bitta': 1, 'birta': 1, 'ikkita': 2, 'uchta': 3, 'tortta': 4, 'beshta': 5, 'oltita': 6, 'yettita': 7, 'sakkizta': 8, 'yarimta': 0.5 };
 const UNITS = [
   { re: /^(кг|килограмм\S*|kg|kilogramm\S*)$/, kind: 'mass', k: 1000 },
   { re: /^(г|гр|грамм\S*|g|gr|grams?|gramm\S*)$/, kind: 'mass', k: 1 },

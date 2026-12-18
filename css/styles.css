@@ -528,8 +528,10 @@ input[type=range]::-moz-range-thumb { width: 18px; height: 18px; border-radius: 
 .spark circle { fill: var(--lime); stroke: var(--fg); stroke-width: 2; }
 
 /* ---------- chat ---------- */
-.chat { display: grid; grid-template-rows: 1fr auto; gap: 14px; margin-top: 22px; min-height: 55vh; }
-.msgs { display: grid; gap: 12px; align-content: start; }
+.chat { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: 1fr auto; gap: 14px; margin-top: 22px; min-height: 55vh; }
+.msgs { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; align-content: start; }
+/* подсказки чата: длинный вопрос переносится, а не растягивает экран (узбекские фразы длиннее) */
+.msgs .row .pill { white-space: normal; text-align: left; max-width: 100%; }
 .msg { max-width: min(720px, 92%); padding: 14px 18px; border-radius: 22px; font-size: 16px; white-space: pre-wrap; animation: viewIn .5s var(--ease-out) both; }
 .msg.user { justify-self: end; background: var(--ink); color: #fff; border-bottom-right-radius: 6px; }
 .msg.assistant { justify-self: start; background: var(--card); border-bottom-left-radius: 6px; }

@@ -50,7 +50,8 @@ const Cloud = {
       this.available = false;
       if (this.meta.email) { this.available = true; this.user = { email: this.meta.email, name: this.meta.name || '' }; this.setStatus('offline'); }
     }
-    window.addEventListener('online', () => this.user && this.flush());
+    // сеть вернулась: отправляем накопленные правки или просто сверяемся с сервером
+    window.addEventListener('online', () => { if (this.user) this.meta.dirty ? this.flush() : this.pull(true); });
     document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && this.user && !this.meta.dirty) this.pull(true); });
   },
 

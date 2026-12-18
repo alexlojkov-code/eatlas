@@ -422,7 +422,7 @@ function itemSheet(date, itemId, onChange) {
   };
   $('#isrc', sheet).onclick = () => { UI.closeModal(); setTimeout(() => sourceSheet(it), 450); };
   $('#imy', sheet).onclick = e => {
-    if (!Store.saveMyFood({ name: it.name, per100: it.per100, portion: it.grams, barcode: barcodeOf(it) })) { UI.toast(tr('Уже есть в «Моих продуктах»', 'Already in My foods', '“Mening mahsulotlarim”da bor')); return; }
+    if (!Store.saveMyFood({ name: it.name, per100: it.per100, portion: it.grams, barcode: barcodeOf(it) })) { UI.toast(tr('Уже есть в «Моих продуктах»', 'Already in My foods', '«Mening mahsulotlarim»da bor')); return; }
     UI.toast(t('foods.saved'));
     const b = e.currentTarget; b.setAttribute('aria-pressed', 'true'); b.innerHTML = `${ICON.check.replace('<svg', '<svg width="14" height="14"')} ${tr('В моих продуктах', 'In my foods', 'Mening mahsulotlarimda')}`;
   };
@@ -470,7 +470,7 @@ function tplSaveSheet(key, m, onDone) {
     if (!name) { f.name.focus(); return; }
     Store.saveTemplate(name, m, items);
     UI.closeModal();
-    UI.toast(tr(`Шаблон «${name}» сохранён`, `Template “${name}” saved`, `“${name}” shabloni saqlandi`));
+    UI.toast(tr(`Шаблон «${name}» сохранён`, `Template “${name}” saved`, `«${name}» shabloni saqlandi`));
     onDone && onDone();
   };
 }
@@ -812,7 +812,7 @@ Views.diary = {
     <section class="diary-hero">
       <div class="ghost outline" aria-hidden="true"><div class="track"><span>${t('app.diary')} · ${t('d.day')} ${String(dayNumber()).padStart(3, '0')} · </span><span>${t('app.diary')} · ${t('d.day')} ${String(dayNumber()).padStart(3, '0')} · </span></div></div>
       <div class="inner">
-        <span class="kicker">${esc(relDay(key))}${ownerName() ? ' · ' + t('app.diary').toLowerCase() + ' ' + esc(ownerName()) : ''}</span>
+        <span class="kicker">${esc(relDay(key))}${ownerName() ? ' · ' + (Store.state.settings.lang === 'uz' ? esc(ownerName()) + ' kundaligi' : t('app.diary').toLowerCase() + ' ' + esc(ownerName())) : ''}</span>
         <div class="datebar" style="margin-top:12px">
           <h1 class="h1">${UI.split(`${wd},<br>${dm}`, 'hoverable')}</h1>
           <div class="daynav">
@@ -1018,7 +1018,7 @@ Views.add = {
         </div>
         <div class="quick">
           <div class="card rv tplcard" style="--d:1" id="tplcard"><div class="sec-head" style="margin:0"><span class="kicker">${tplT.title()}</span>${Store.state.templates.length ? `<button class="link" id="tpledit" aria-pressed="false">${tr('Изменить', 'Edit', 'Tahrirlash')}</button>` : ''}</div>
-            <div class="list" style="margin-top:12px">${Store.state.templates.length ? Store.state.templates.map(x => `<span class="tpl-item"><button class="pill" data-tpl="${x.id}"><span class="tick">${ICON.bookmark}</span>${esc(x.name)} <span class="muted mono">${fmt(tplKcal(x))} ${t('u.kcal')}</span></button><button class="icon-btn sm tpl-del" data-tpldel="${x.id}" aria-label="${tr('Удалить шаблон', 'Delete template', 'Shablonni o‘chirish')} ${esc(x.name)}" hidden>${ICON.x}</button></span>`).join('') : `<p class="muted" style="margin:0">${tr('Сохрани приём пищи шаблоном — закладка в карточке приёма на экране дня. Потом он добавляется одним нажатием.', 'Save a meal as a template with the bookmark on its card in the diary, then add it in one tap.', 'Ovqatni kundalikdagi kartochkadagi xatcho‘p bilan shablon qilib saqlang — keyin bir bosishda qo‘shiladi.')}</p>`}</div></div>
+            <div class="list" style="margin-top:12px">${Store.state.templates.length ? Store.state.templates.map(x => `<span class="tpl-item"><button class="pill" data-tpl="${x.id}"><span class="tick">${ICON.bookmark}</span>${esc(x.name)} <span class="muted mono">${fmt(tplKcal(x))} ${t('u.kcal')}</span></button><button class="icon-btn sm tpl-del" data-tpldel="${x.id}" aria-label="${tr('Удалить шаблон', 'Delete template', 'Shablonni o‘chirish')} ${esc(x.name)}" hidden>${ICON.x}</button></span>`).join('') : `<p class="muted" style="margin:0">${tr('Сохрани приём пищи шаблоном — закладка в карточке приёма на экране дня. Потом он добавляется одним нажатием.', 'Save a meal as a template with the bookmark on its card in the diary, then add it in one tap.', 'Ovqatlanishni shablon sifatida saqlang: kun ekranidagi ovqatlanish kartochkasida xatcho‘p belgisini bosing. Keyin u bir bosishda qo‘shiladi.')}</p>`}</div></div>
           <div class="card rv" style="--d:2"><span class="kicker">${t('add.recent')}</span>
             <div class="list" style="margin-top:12px">${recent.length ? recent.map((x, i) => `<button class="pill" data-rec="${i}">${esc(x.name)} <span class="muted mono">${fmtMass(x.grams)}</span></button>`).join('') : `<p class="muted" style="margin:0">${t('foods.empty.recent')}</p>`}</div></div>
           <div class="card rv" style="--d:3"><span class="kicker">${t('add.my')}</span>
@@ -1088,7 +1088,7 @@ Views.add = {
       if (td) {
         const i = Store.state.templates.findIndex(x => x.id === td.dataset.tpldel), tpl = Store.state.templates[i];
         Store.state.templates.splice(i, 1); Store.save(); td.parentElement.remove();
-        UI.toast(tr(`Шаблон «${tpl.name}» удалён`, `Template “${tpl.name}” deleted`, `“${tpl.name}” shabloni o‘chirildi`), { action: t('res.undo'), onAction: () => { Store.state.templates.splice(i, 0, tpl); Store.save(); Router.silent = true; Router.render(); } });
+        UI.toast(tr(`Шаблон «${tpl.name}» удалён`, `Template “${tpl.name}” deleted`, `«${tpl.name}» shabloni o‘chirildi`), { action: t('res.undo'), onAction: () => { Store.state.templates.splice(i, 0, tpl); Store.save(); Router.silent = true; Router.render(); } });
         return;
       }
       const tb = e.target.closest('[data-tpl]');
@@ -1188,7 +1188,7 @@ const bcT = {
   find: () => tr('Найти', 'Find', 'Topish'),
   code: () => tr('Штрихкод', 'Barcode', 'Shtrix-kod'),
   remember: () => tr('в следующий раз найдётся сразу', 'next time it’s found instantly', 'keyingi safar darhol topiladi'),
-  searching: c => tr(`Ищем продукт ${c}…`, `Looking up ${c}…`, `${c} mahsuloti qidirilmoqda…`),
+  searching: c => tr(`Ищем продукт ${c}…`, `Looking up ${c}…`, `Mahsulot qidirilmoqda: ${c}…`),
   bad: () => tr('Это не похоже на штрихкод товара: нужно 8, 12 или 13 цифр. Проверь цифры под полосками.', 'That doesn’t look like a product barcode: it needs 8, 12 or 13 digits. Check the digits under the bars.', 'Bu mahsulot shtrix-kodiga o‘xshamaydi: 8, 12 yoki 13 ta raqam kerak. Chiziqlar ostidagi raqamlarni tekshiring.'),
   notFound: () => tr('Этого продукта пока нет в открытой базе', 'This product isn’t in the open database yet', 'Bu mahsulot hozircha ochiq bazada yo‘q'),
   incomplete: () => tr('Продукт есть в базе, но без пищевой ценности', 'The product is in the database, but without nutrition facts', 'Mahsulot bazada bor, lekin ozuqaviy qiymatisiz'),
@@ -1201,7 +1201,7 @@ const bcT = {
   retry: () => tr('Повторить', 'Try again', 'Qayta urinish'),
   torch: () => tr('Фонарик', 'Torch', 'Chiroq'),
   note: (q) => tr(`Состав с упаковки из открытой базы Open Food Facts${q ? ` · упаковка ${q}` : ''}. Если цифры расходятся с этикеткой, верь этикетке.`, `Nutrition from the open Open Food Facts database${q ? ` · pack ${q}` : ''}. If it differs from the label, trust the label.`, `Tarkib ochiq Open Food Facts bazasidan${q ? ` · qadoq ${q}` : ''}. Yorliqdagidan farq qilsa, yorliqqa ishoning.`),
-  mine: () => tr('Из «Моих продуктов» по штрихкоду.', 'From My foods, matched by barcode.', '“Mening mahsulotlarim”dan, shtrix-kod bo‘yicha.'),
+  mine: () => tr('Из «Моих продуктов» по штрихкоду.', 'From My foods, matched by barcode.', '«Mening mahsulotlarim»dan, shtrix-kod bo‘yicha.'),
 };
 const BARCODE_FORMATS = ['ean_13', 'ean_8', 'upc_a', 'upc_e'];
 function validBarcode(code) {
@@ -1223,7 +1223,7 @@ function barcodeDecoder() {
         if (formats.length) { const det = new BarcodeDetector({ formats }); return async v => { const r = await det.detect(v); return r.length ? r[0].rawValue : null; }; }
       } catch { /* перейдём на ZXing */ }
     }
-    if (!window.ZXing) await loadScript('js/vendor/zxing.min.js?v=1');
+    if (!window.ZXing) await loadScript(ZXING_SRC);
     const Z = window.ZXing, hints = new Map();
     hints.set(Z.DecodeHintType.POSSIBLE_FORMATS, [Z.BarcodeFormat.EAN_13, Z.BarcodeFormat.EAN_8, Z.BarcodeFormat.UPC_A, Z.BarcodeFormat.UPC_E]);
     hints.set(Z.DecodeHintType.TRY_HARDER, true);
@@ -1243,6 +1243,7 @@ function barcodeDecoder() {
   })().catch(e => { _bcDecoder = null; throw e; });
 }
 
+const ZXING_SRC = 'js/vendor/zxing.min.js?v=1';
 const _bcCache = new Map();
 async function lookupBarcode(code) {
   if (_bcCache.has(code)) return _bcCache.get(code);
@@ -1292,7 +1293,7 @@ function barcodeSheet({ date = todayKey(), meal = guessMeal(), onDone, onLabel }
   const result = html => { out.innerHTML = html; };
 
   async function startCamera() {
-    if (!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia)) { showMsg(tr('Камера недоступна в этом браузере. Введи цифры ниже.', 'The camera isn’t available in this browser. Type the digits below.', 'Bu brauzerda kamera mavjud emas. Raqamlarni pastga kiriting.'), true); return; }
+    if (!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia)) { showMsg(tr('Камера недоступна в этом браузере. Введи цифры ниже.', 'The camera isn’t available in this browser. Type the digits below.', 'Bu brauzerda kamera mavjud emas. Raqamlarni pastda kiriting.'), true); return; }
     showMsg(t('cam.starting'));
     const dec = barcodeDecoder(); // библиотека грузится, пока включается камера
     try {
@@ -1307,10 +1308,10 @@ function barcodeSheet({ date = todayKey(), meal = guessMeal(), onDone, onLabel }
       }
     } catch (e) {
       const denied = e.name === 'NotAllowedError' || e.name === 'SecurityError';
-      showMsg(denied ? tr('Нет доступа к камере. Разреши его в настройках браузера или введи цифры ниже.', 'No camera access. Allow it in the browser settings or type the digits below.', 'Kameraga ruxsat yo‘q. Uni brauzer sozlamalarida yoqing yoki raqamlarni pastga kiriting.') : tr('Камера не найдена или занята. Введи цифры ниже.', 'No camera found, or it’s busy. Type the digits below.', 'Kamera topilmadi yoki band. Raqamlarni pastga kiriting.'), true);
+      showMsg(denied ? tr('Нет доступа к камере. Разреши его в настройках браузера или введи цифры ниже.', 'No camera access. Allow it in the browser settings or type the digits below.', 'Kameraga ruxsat yo‘q. Uni brauzer sozlamalarida yoqing yoki raqamlarni pastda kiriting.') : tr('Камера не найдена или занята. Введи цифры ниже.', 'No camera found, or it’s busy. Type the digits below.', 'Kamera topilmadi yoki band. Raqamlarni pastda kiriting.'), true);
       return;
     }
-    try { decode = await dec; } catch { showMsg(tr('Не удалось включить распознавание. Введи цифры ниже.', 'Couldn’t start the scanner. Type the digits below.', 'Skanerni ishga tushirib bo‘lmadi. Raqamlarni pastga kiriting.'), true); return; }
+    try { decode = await dec; } catch { showMsg(tr('Не удалось включить распознавание. Введи цифры ниже.', 'Couldn’t start the scanner. Type the digits below.', 'Skanerni ishga tushirib bo‘lmadi. Raqamlarni pastda kiriting.'), true); return; }
     scan();
   }
   // цикл распознавания: кадр раз в 160 мс, пока окно открыто и код не найден
@@ -1765,7 +1766,7 @@ const loggedIn = (f, t2) => rangeKeys(f, t2).filter(k => dayItems(Store.peekDay(
 const expT = {
   title: () => tr('Отчёт и выгрузка', 'Report & export', 'Hisobot va eksport'),
   lead: () => tr('PDF — для врача, диетолога или тренера: итоги, график и дневник по дням. CSV открывается в Excel и Google Таблицах.', 'PDF for a doctor, dietitian or coach: totals, a chart and the day-by-day diary. CSV opens in Excel and Google Sheets.', 'PDF — shifokor, dietolog yoki murabbiy uchun: yakunlar, grafik va kunma-kun kundalik. CSV Excel va Google Sheets’da ochiladi.'),
-  month: () => tr('Этот месяц', 'This month', 'Shu oy'), prev: () => tr('Прошлый месяц', 'Last month', 'O‘tgan oy'), d30: () => tr('30 дней', '30 days', '30 kun'), custom: () => tr('Свои даты', 'Custom', 'O‘z sanalari'),
+  month: () => tr('Этот месяц', 'This month', 'Shu oy'), prev: () => tr('Прошлый месяц', 'Last month', 'O‘tgan oy'), d30: () => tr('30 дней', '30 days', '30 kun'), custom: () => tr('Свои даты', 'Custom', 'Sanalarni tanlash'),
   from: () => tr('С', 'From', 'Dan'), to: () => tr('По', 'To', 'Gacha'),
   pdf: () => tr('PDF-отчёт', 'PDF report', 'PDF hisobot'), csvItems: () => tr('CSV: все блюда', 'CSV: all foods', 'CSV: barcha taomlar'), csvDays: () => tr('CSV: итоги по дням', 'CSV: daily totals', 'CSV: kunlik yakunlar'),
   info: (n) => tr(`дней с записями: ${n}`, `days with entries: ${n}`, `yozuvli kunlar: ${n}`),
@@ -2076,7 +2077,7 @@ Views.foods = {
       if (b.dataset.log !== undefined) { const f = s.myFoods[Number(b.dataset.log)]; logSheet({ name: f.name, grams: f.portion || 100, per100: f.per100, source: 'user', confidence: 1, grams_source: 'user' }); }
       if (b.dataset.delmy !== undefined) { const i = Number(b.dataset.delmy), f = s.myFoods[i]; s.myFoods.splice(i, 1); Store.save(); Router.silent = true; Router.render(); UI.toast(t('res.deleted'), { action: t('res.undo'), onAction: () => { s.myFoods.splice(i, 0, f); Store.save(); Router.silent = true; Router.render(); } }); }
       if (b.dataset.logr !== undefined) { const x = s.recent[Number(b.dataset.logr)]; logSheet({ name: x.name, grams: x.grams, per100: x.per100, source: x.source, foodId: x.foodId, confidence: 1, grams_source: 'user', origin: 'copy', opts: x.opts }); }
-      if (b.dataset.tomy !== undefined) { const x = s.recent[Number(b.dataset.tomy)]; UI.toast(Store.saveMyFood({ name: x.name, per100: x.per100, portion: x.grams }) ? t('foods.saved') : tr('Уже есть в «Моих продуктах»', 'Already in My foods', '“Mening mahsulotlarim”da bor')); }
+      if (b.dataset.tomy !== undefined) { const x = s.recent[Number(b.dataset.tomy)]; UI.toast(Store.saveMyFood({ name: x.name, per100: x.per100, portion: x.grams }) ? t('foods.saved') : tr('Уже есть в «Моих продуктах»', 'Already in My foods', '«Mening mahsulotlarim»da bor')); }
     });
     const nf = $('#newfood', el);
     nf && (nf.onclick = () => newFoodSheet());
@@ -2207,7 +2208,7 @@ Views.settings = {
           <div class="field"><span>${t('set.body')}</span><div class="seg" data-set="body"><button aria-pressed="${st.body === 'kg'}" data-v="kg">${I18N[st.lang]['u.kg']}</button><button aria-pressed="${st.body === 'lb'}" data-v="lb">${I18N[st.lang]['u.lb']}</button></div></div>
           <div class="field"><span>${t('set.lang')}</span><div class="seg" data-set="lang"><button aria-pressed="${st.lang === 'ru'}" data-v="ru">Русский</button><button aria-pressed="${st.lang === 'en'}" data-v="en">English</button><button aria-pressed="${st.lang === 'uz'}" data-v="uz">O‘zbekcha</button></div></div>
           <div class="field"><span>${t('set.theme')}</span><div class="seg" data-set="theme">${['auto', 'light', 'dark'].map(v => `<button aria-pressed="${(st.theme || 'auto') === v}" data-v="${v}">${t('theme.' + v)}</button>`).join('')}</div></div>
-          <div class="field"><span>${tr('Стакан воды', 'Water glass', 'Suv stakani')}</span><div class="seg" data-set="glassMl">${GLASS_SIZES.map(v => `<button aria-pressed="${st.glassMl === v}" data-v="${v}">${v} ${tr('мл', 'ml', 'ml')}</button>`).join('')}</div></div>
+          <div class="field"><span>${tr('Стакан воды', 'Water glass', 'Bir stakan suv')}</span><div class="seg" data-set="glassMl">${GLASS_SIZES.map(v => `<button aria-pressed="${st.glassMl === v}" data-v="${v}">${v} ${tr('мл', 'ml', 'ml')}</button>`).join('')}</div></div>
           <label class="field"><span>${tr('Норма воды в день, мл', 'Daily water goal, ml', 'Kunlik suv me’yori, ml')}</span><input class="input" id="wgoal" type="number" inputmode="numeric" min="500" max="${WATER_MAX}" step="50" value="${st.waterGoal || ''}" placeholder="${tr('авто', 'auto', 'avto')}: ${fmt(waterGoalAuto())}" style="max-width:220px"></label>
           <div class="field"><span>${t('set.tz')}</span><span class="pill ghosty" style="justify-self:start">${esc(tz)}</span></div>
         </div>
@@ -2387,5 +2388,26 @@ async function boot() {
   Router.render();
   if (!cloudReady) ready.then(() => { Router.silent = true; Router.render(); });
   await p;
+  registerSW();
 }
+
+/* Работа без интернета: service worker хранит копию приложения (sw.js).
+   Локально (localhost) не включается, чтобы правки в коде сразу были видны; для проверки — localStorage eatlas.sw = 1. */
+function registerSW() {
+  if (!('serviceWorker' in navigator)) return;
+  const local = /^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname);
+  if (local && localStorage.getItem('eatlas.sw') !== '1') return;
+  navigator.serviceWorker.register('/sw.js').then(() => navigator.serviceWorker.ready).then(() => {
+    // заранее кладём в копию то, что грузится по требованию: каталог блюд и (где нет встроенного распознавания) сканер штрихкодов
+    const later = [CAT_SCRIPT].concat('BarcodeDetector' in window ? [] : [ZXING_SRC]);
+    setTimeout(() => later.forEach(u => fetch(u).catch(() => {})), 5000);
+  }).catch(() => {});
+}
+let _offToast = 0;
+window.addEventListener('offline', () => {
+  if (Date.now() - _offToast < 60000) return; _offToast = Date.now();
+  UI.toast(tr('Нет интернета. Дневник работает и сохраняет записи; ИИ, штрихкоды и синхронизация — когда сеть вернётся.',
+    'You’re offline. The diary keeps working and saves entries; AI, barcodes and sync resume when you’re back online.',
+    'Internet yo‘q. Kundalik ishlayveradi va yozuvlarni saqlaydi; SI, shtrix-kod va sinxronlash internet qaytganda ishlaydi.'), { ms: 6500 });
+});
 boot();

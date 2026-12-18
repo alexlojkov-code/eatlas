@@ -606,6 +606,36 @@ scenario('Аккаунт: регистрация → синхронизация 
   expect(login.status === 401, 'после удаления аккаунта вход всё ещё возможен: ' + login.status);
 }, { needs: () => Cloud.available });
 
+scenario('Без сети: записи копятся и уходят на сервер, когда сеть вернулась', async () => {
+  // тестовый аккаунт только на локальном сервере, удаляется в конце
+  const email = `e2e-${Date.now().toString(36)}@example.com`, pw = 'E2e-' + crypto.randomUUID();
+  await fresh();
+  await Cloud.register(email, pw, 'E2E');
+  const realFetch = window.fetch;
+  try {
+    await waitFor(() => Cloud.status === 'synced', 'первая синхронизация', 10000);
+    // сеть пропала: запросы к серверу падают так же, как без интернета
+    window.fetch = (u, o) => String(u).includes('/api/') ? Promise.reject(new TypeError('Failed to fetch')) : realFetch(u, o);
+    Store.addItems(TODAY(), 'dinner', [makeItem({ name: 'Лагман офлайн', grams: 350, per100: { kcal: 120 } })]);
+    await waitFor(() => Cloud.status === 'offline', 'статус «нет сети»', 8000);
+    expect(Cloud.meta.dirty, 'неотправленная правка не помечена');
+    await go('#/');
+    await waitFor(() => $('[data-sync][data-state="offline"]'), 'метка «нет сети» на экране');
+    // сеть вернулась
+    window.fetch = realFetch;
+    dispatchEvent(new Event('online'));
+    await waitFor(() => Cloud.status === 'synced' && !Cloud.meta.dirty, 'отправка после появления сети', 10000);
+    const srv = await realFetch('/api/data', { credentials: 'include' }).then(r => r.json());
+    expect(JSON.stringify(srv.data).includes('Лагман офлайн'), 'запись, сделанная без сети, не попала на сервер');
+  } finally {
+    window.fetch = realFetch;
+    if (Cloud.user) await Cloud.deleteAccount(pw);
+  }
+  // файл service worker отдаётся сервером
+  const sw = await fetch('/sw.js');
+  expect(sw.ok && /javascript/.test(sw.headers.get('content-type') || ''), 'нет файла sw.js');
+}, { needs: () => Cloud.available });
+
 /* ---------- запуск ---------- */
 export async function run({ chaos = false, only = null, keepHealCache = false } = {}) {
   const saved = localStorage.getItem('nutrilens.v1');
