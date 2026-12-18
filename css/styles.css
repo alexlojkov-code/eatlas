@@ -768,8 +768,16 @@ input[type=range]::-moz-range-thumb { width: 18px; height: 18px; border-radius: 
   .ctile small { font-size: 14px; }
   .ctile .cs { display: none; }
 }
-.ctile .mono { padding-right: 58px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-@media (max-width: 600px) { .ctile { min-height: 124px; } .ctile b { margin-top: 18px; } }
+/* подпись региона целиком, без многоточия: переносится по словам */
+.ctile .mono { padding-right: 58px; line-height: 1.35; overflow-wrap: break-word; }
+.ctile b { hyphens: auto; overflow-wrap: break-word; }
+@media (max-width: 600px) {
+  .ctile { min-height: 124px; }
+  /* на телефоне колонка рядом с числом слишком узкая: число — отдельной строкой сверху, подпись под ним во всю ширину */
+  .ctile .mono { padding-right: 0; margin-top: 36px; }
+  .ctile .cn { font-size: 28px; }
+  .ctile b { margin-top: 8px; }
+}
 @media (max-width: 600px) {
   .catgroup .cuisines { flex-wrap: nowrap; overflow-x: auto; margin: 0 -18px; padding: 0 18px 4px; scrollbar-width: none; }
   .catgroup .cuisines::-webkit-scrollbar { display: none; }
