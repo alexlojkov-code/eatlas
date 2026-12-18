@@ -1730,10 +1730,12 @@ Views.stats = {
       <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(min(100%,460px),1fr));margin-top:16px">
         <div class="card rv-card"><div class="sec-head" style="margin-bottom:10px"><h3 class="h3">${tr('Вода', 'Water', 'Suv')}</h3><span class="mono muted">${tr('в среднем', 'average', 'o‘rtacha')} ${fmt(wdays.length ? wdays.reduce((a, b) => a + b, 0) / wdays.length : 0)} ${tr('мл', 'ml', 'ml')} · ${wtot.filter(v => v >= wg).length} / ${N} ${tr('дн. в норме', 'days on target', 'kun me’yorda')}</span></div>${waterChart}</div>
         <div class="card dark rv-card report" id="wreport" style="--d:1">${reportHtml()}</div>
-      </div>` : `<div class="empty-state section"><span class="serif">${t('stats.nodata')}</span><a class="btn" href="#/add">${t('nav.add')}<span class="arr">${ICON.arrow}</span></a></div>`}`;
+      </div>` : `<div class="empty-state section"><span class="serif">${t('stats.nodata')}</span><a class="btn" href="#/add">${t('nav.add')}<span class="arr">${ICON.arrow}</span></a></div>`}
+      ${Object.keys(Store.state.days).some(k => dayItems(Store.state.days[k]).length) ? `<div class="card rv expcard" id="expcard" style="margin-top:16px">${exportCardHtml()}</div>` : ''}`;
   },
   mount(el) {
     $('#per', el).onclick = e => { const b = e.target.closest('[data-n]'); if (!b) return; statsPeriod = Number(b.dataset.n); Router.silent = true; Router.render(); };
+    mountExportCard($('#expcard', el));
     const rep = $('#wreport', el);
     rep && (rep.onclick = e => { if (e.target.closest('#wrep')) runWeekReport(rep); });
     const wa = $('#wadd', el);
@@ -1743,6 +1745,141 @@ Views.stats = {
       Store.state.weights = ws; if (Store.state.profile) Store.state.profile.weight = round1(v);
       Store.save(); UI.toast(t('set.saved')); Router.silent = true; Router.render();
     });
+  },
+};
+
+/* ===== Отчёт за период (страница для печати → PDF) и выгрузка CSV ===== */
+let exportState = { preset: 'month', from: '', to: '' };
+function exportRange() {
+  const tk = todayKey(), d = parseKey(tk), p = exportState.preset;
+  if (p === 'month') return [dateKey(new Date(d.getFullYear(), d.getMonth(), 1)), tk];
+  if (p === 'prev') return [dateKey(new Date(d.getFullYear(), d.getMonth() - 1, 1)), dateKey(new Date(d.getFullYear(), d.getMonth(), 0))];
+  if (p === '30') return [addDays(tk, -29), tk];
+  let f = validKey(exportState.from) ? exportState.from : addDays(tk, -29), t2 = validKey(exportState.to) ? exportState.to : tk;
+  if (f > t2) [f, t2] = [t2, f];
+  if (rangeKeys(f, t2).length > 366) f = addDays(t2, -365);
+  return [f, t2];
+}
+const rangeLabel = (f, t2) => f === t2 ? fmtDate(parseKey(f)) : `${fmtDate(parseKey(f))} — ${fmtDate(parseKey(t2))}`;
+const loggedIn = (f, t2) => rangeKeys(f, t2).filter(k => dayItems(Store.peekDay(k)).length);
+const expT = {
+  title: () => tr('Отчёт и выгрузка', 'Report & export', 'Hisobot va eksport'),
+  lead: () => tr('PDF — для врача, диетолога или тренера: итоги, график и дневник по дням. CSV открывается в Excel и Google Таблицах.', 'PDF for a doctor, dietitian or coach: totals, a chart and the day-by-day diary. CSV opens in Excel and Google Sheets.', 'PDF — shifokor, dietolog yoki murabbiy uchun: yakunlar, grafik va kunma-kun kundalik. CSV Excel va Google Sheets’da ochiladi.'),
+  month: () => tr('Этот месяц', 'This month', 'Shu oy'), prev: () => tr('Прошлый месяц', 'Last month', 'O‘tgan oy'), d30: () => tr('30 дней', '30 days', '30 kun'), custom: () => tr('Свои даты', 'Custom', 'O‘z sanalari'),
+  from: () => tr('С', 'From', 'Dan'), to: () => tr('По', 'To', 'Gacha'),
+  pdf: () => tr('PDF-отчёт', 'PDF report', 'PDF hisobot'), csvItems: () => tr('CSV: все блюда', 'CSV: all foods', 'CSV: barcha taomlar'), csvDays: () => tr('CSV: итоги по дням', 'CSV: daily totals', 'CSV: kunlik yakunlar'),
+  info: (n) => tr(`дней с записями: ${n}`, `days with entries: ${n}`, `yozuvli kunlar: ${n}`),
+  empty: () => tr('За этот период записей нет — выбери другой.', 'No entries in this period — pick another one.', 'Bu davrda yozuvlar yo‘q — boshqasini tanlang.'),
+};
+function exportCardHtml() {
+  const [f, t2] = exportRange(), n = loggedIn(f, t2).length, p = exportState.preset;
+  return `<div class="sec-head" style="margin:0 0 6px"><h3 class="h3">${expT.title()}</h3></div>
+    <p class="muted" style="margin:0 0 14px">${expT.lead()}</p>
+    <div class="seg" id="xper">${[['month', expT.month()], ['prev', expT.prev()], ['30', expT.d30()], ['custom', expT.custom()]].map(([v, l]) => `<button aria-pressed="${p === v}" data-p="${v}">${l}</button>`).join('')}</div>
+    <div class="row xdates" ${p === 'custom' ? '' : 'hidden'}><label class="field"><span>${expT.from()}</span><input class="input" type="date" id="xfrom" value="${f}" max="${todayKey()}"></label><label class="field"><span>${expT.to()}</span><input class="input" type="date" id="xto" value="${t2}" max="${todayKey()}"></label></div>
+    <p class="mono muted" id="xinfo" style="margin:12px 0" aria-live="polite">${esc(rangeLabel(f, t2))} · ${n ? expT.info(n) : expT.empty()}</p>
+    <div class="row" style="gap:10px">
+      <button class="btn" id="xpdf" ${n ? '' : 'disabled'}>${expT.pdf()}<span class="arr">${ICON.arrow}</span></button>
+      <button class="pill" id="xcsv" ${n ? '' : 'disabled'}>${expT.csvItems()}</button>
+      <button class="pill" id="xcsvd" ${n ? '' : 'disabled'}>${expT.csvDays()}</button>
+    </div>`;
+}
+function mountExportCard(card) {
+  if (!card) return;
+  const redraw = () => { card.innerHTML = exportCardHtml(); };
+  card.addEventListener('click', e => {
+    const b = e.target.closest('[data-p]');
+    if (b) { exportState.preset = b.dataset.p; if (b.dataset.p === 'custom' && !exportState.from) { const [f, t2] = [addDays(todayKey(), -29), todayKey()]; Object.assign(exportState, { from: f, to: t2 }); } redraw(); return; }
+    const [f, t2] = exportRange();
+    if (e.target.closest('#xpdf')) Router.go(`#/report?from=${f}&to=${t2}`);
+    if (e.target.closest('#xcsv')) exportCSV(f, t2, 'items');
+    if (e.target.closest('#xcsvd')) exportCSV(f, t2, 'days');
+  });
+  card.addEventListener('change', e => {
+    if (e.target.id === 'xfrom') exportState.from = e.target.value;
+    if (e.target.id === 'xto') exportState.to = e.target.value;
+    if (e.target.id === 'xfrom' || e.target.id === 'xto') redraw();
+  });
+}
+
+Views.report = {
+  html(r) {
+    let f = validKey(r.q.from) ? r.q.from : addDays(todayKey(), -29), t2 = validKey(r.q.to) ? r.q.to : todayKey();
+    if (f > t2) [f, t2] = [t2, f];
+    if (rangeKeys(f, t2).length > 366) f = addDays(t2, -365);
+    const withItems = r.q.items !== '0';
+    const keys = rangeKeys(f, t2), S = Store.state, p = S.profile || {};
+    const days = keys.map(k => { const d = Store.peekDay(k), items = dayItems(d); return { k, d, items, n: sumN(items), water: dayWater(k) }; });
+    const logged = days.filter(x => x.items.length);
+    const avg = k => logged.length ? logged.reduce((a, x) => a + x.n[k], 0) / logged.length : 0;
+    const wdays = days.filter(x => x.water > 0), wg = waterGoal();
+    const ws = S.weights.filter(w => w.date >= f && w.date <= t2).sort((a, b) => a.date < b.date ? -1 : 1);
+    const tk = target('kcal');
+    const inBand = logged.filter(x => tk && x.n.kcal >= tk * .9 && x.n.kcal <= tk * 1.1).length;
+    const dec = k => k === 'kcal' || k.endsWith('_mg') ? 0 : 1;
+    const status = (k, v) => { const tg = target(k), rule = NUTRIENT_RULE[k]; if (!tg) return ''; if (rule === 'max' && v > tg) return 'over'; if (rule === 'min' && v < tg * .8) return 'under'; if (rule === 'band' && v > tg * 1.1) return 'over'; if (rule === 'band' && v < tg * .8) return 'under'; return 'ok'; };
+    const stLabel = st => st === 'over' ? tr('выше нормы', 'above target', 'me’yordan yuqori') : st === 'under' ? tr('ниже нормы', 'below target', 'me’yordan past') : st === 'ok' ? tr('в норме', 'on target', 'me’yorda') : '';
+    // топ продуктов по числу записей
+    const top = {}; logged.forEach(x => x.items.forEach(it => { const key = it.name.trim().toLowerCase(); const o = top[key] ||= { name: it.name, n: 0, kcal: 0 }; o.n++; o.kcal += itemNutrients(it).kcal; }));
+    const totalK = logged.reduce((a, x) => a + x.n.kcal, 0) || 1;
+    const topList = Object.values(top).sort((a, b) => b.n - a.n || b.kcal - a.kcal).slice(0, 10);
+    // график калорий
+    const W = 760, H = 200, P = 34, N = keys.length, bw = (W - P) / N, maxK = Math.max((tk || 2000) * 1.3, ...days.map(x => x.n.kcal)), y = v => H - 22 - v / maxK * (H - 36);
+    const step = Math.max(1, Math.ceil(N / 12));
+    const chart = `<svg class="rep-chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="${t('stats.kcal')}">
+      ${days.map((x, i) => `<rect x="${P + i * bw + bw * .15}" y="${y(x.n.kcal)}" width="${bw * .7}" height="${Math.max(0, H - 22 - y(x.n.kcal))}" class="${tk && x.n.kcal > tk * 1.1 ? 'over' : ''}"/>${i % step === 0 ? `<text x="${P + i * bw + bw / 2}" y="${H - 6}" text-anchor="middle">${parseKey(x.k).getDate()}</text>` : ''}`).join('')}
+      ${tk ? `<line x1="${P}" x2="${W}" y1="${y(tk)}" y2="${y(tk)}"/><text x="0" y="${y(tk) + 4}">${fmt(tk)}</text>` : ''}
+    </svg>`;
+    const prof = [p.name && esc(p.name), p.sex && t('onb.sex.' + p.sex), p.age && `${p.age} ${tr('лет', 'y.o.', 'yosh')}`, p.height && `${p.height} ${t('u.cm')}`, p.weight && `${fmt(bodyOut(p.weight), 1)} ${bodyUnit()}`, p.goal && t('goal.' + p.goal), p.activity && t('act.' + p.activity)].filter(Boolean).join(' · ');
+    const cols = ['kcal', 'protein_g', 'fat_g', 'carbs_g', 'fiber_g', 'sugar_g', 'sodium_mg'];
+    return `
+      <div class="rep-tools">
+        <a class="link" href="#/stats">← ${t('nav.stats')}</a>
+        <label class="rep-check"><input type="checkbox" id="ritems" ${withItems ? 'checked' : ''}> ${tr('Перечень блюд по дням', 'Day-by-day food list', 'Kunlar bo‘yicha taomlar ro‘yxati')}</label>
+        <span class="spacer"></span>
+        <button class="btn" id="rprint">${tr('Сохранить PDF', 'Save PDF', 'PDF saqlash')}<span class="arr">${ICON.arrow}</span></button>
+        <p class="mono muted rep-hint">${tr('Откроется окно печати: выбери «Сохранить как PDF». На iPhone — «Поделиться» → «Сохранить в Файлы».', 'The print dialog opens: choose “Save as PDF”. On iPhone — Share → Save to Files.', 'Chop etish oynasi ochiladi: «PDF sifatida saqlash»ni tanlang. iPhone’da — «Ulashish» → «Fayllarga saqlash».')}</p>
+      </div>
+      <article class="rep-doc" id="repdoc">
+        <header class="rep-head">
+          <div><span class="rep-logo">EAT<br>LAS</span></div>
+          <div><h1>${tr('Отчёт о питании', 'Nutrition report', 'Ovqatlanish hisoboti')}</h1><p>${esc(rangeLabel(f, t2))}${prof ? `<br>${prof}` : ''}</p></div>
+          <p class="rep-gen">${tr('Сформирован', 'Generated', 'Tuzilgan')} ${fmtDate(new Date())}</p>
+        </header>
+        ${logged.length ? `
+        <section class="rep-kpis">
+          <div><span>${tr('Дней с записями', 'Days logged', 'Yozuvli kunlar')}</span><b>${logged.length} <small>/ ${N}</small></b></div>
+          <div><span>${t('n.kcal')} · ${tr('в среднем', 'average', 'o‘rtacha')}</span><b>${fmt(avg('kcal'))}</b>${tk ? `<small>${t('d.goal')} ${fmt(tk)}</small>` : ''}</div>
+          <div><span>${tr('Дней в пределах ±10% от нормы', 'Days within ±10% of target', 'Me’yordan ±10% ichidagi kunlar')}</span><b>${tk ? inBand : '—'} <small>/ ${logged.length}</small></b></div>
+          <div><span>${tr('Вода · в среднем', 'Water · average', 'Suv · o‘rtacha')}</span><b>${wdays.length ? fmt(wdays.reduce((a, x) => a + x.water, 0) / wdays.length) : '—'} <small>${t('u.ml')}</small></b><small>${t('d.goal')} ${fmt(wg)}</small></div>
+          ${ws.length ? `<div><span>${t('onb.weight')}</span><b>${fmt(bodyOut(ws[ws.length - 1].kg), 1)} <small>${bodyUnit()}</small></b>${ws.length > 1 ? `<small>${(() => { const dd = bodyOut(ws[ws.length - 1].kg) - bodyOut(ws[0].kg); return (dd > 0 ? '+' : dd < 0 ? '−' : '±') + fmt(Math.abs(dd), 1); })()} ${tr('за период', 'over the period', 'davr mobaynida')}</small>` : ''}</div>` : ''}
+        </section>
+        <section class="rep-sec"><h2>${tr('Калории по дням', 'Calories by day', 'Kunlar bo‘yicha kaloriya')}</h2>${chart}</section>
+        <section class="rep-sec"><h2>${tr('Среднее за день с записями', 'Average per logged day', 'Yozuvli kun uchun o‘rtacha')}</h2>
+          <div class="rep-scroll" tabindex="0"><table class="rep-t"><thead><tr><th></th><th class="r">${tr('Среднее', 'Average', 'O‘rtacha')}</th><th class="r">${t('d.goal')}</th><th></th><th class="r">${tr('Дней сверх предела', 'Days over limit', 'Chegaradan oshgan kunlar')}</th></tr></thead><tbody>
+          ${NUTRIENT_KEYS.map(k => { const a = avg(k), tg = target(k), st = status(k, a), overDays = NUTRIENT_RULE[k] === 'max' && tg ? logged.filter(x => x.n[k] > tg).length : null;
+            return `<tr><td>${t('n.' + k)}</td><td class="r"><b>${fmt(a, dec(k))}</b> ${nUnit(k)}</td><td class="r">${tg ? `${ruleLabel(k)} ${fmt(tg)}` : '—'}</td><td class="st ${st}">${stLabel(st)}</td><td class="r">${overDays == null ? '' : overDays}</td></tr>`; }).join('')}
+          </tbody></table></div></section>
+        <section class="rep-sec"><h2>${tr('По дням', 'Day by day', 'Kunma-kun')}</h2>
+          <div class="rep-scroll" tabindex="0" role="region" aria-label="${tr('По дням', 'Day by day', 'Kunma-kun')}"><table class="rep-t rep-days"><thead><tr><th>${t('csv.date')}</th>${cols.map(k => `<th class="r">${t('n.' + k)}<small>${nUnit(k)}</small></th>`).join('')}<th class="r">${t('csv.water')}<small>${t('u.ml')}</small></th></tr></thead><tbody>
+          ${days.filter(x => x.items.length || x.water).map(x => `<tr><td>${fmtDate(parseKey(x.k), { day: 'numeric', month: 'short' })}</td>${cols.map(k => { const tg = target(k), bad = NUTRIENT_RULE[k] === 'max' ? tg && x.n[k] > tg : k === 'kcal' && tg && x.n[k] > tg * 1.1; return `<td class="r ${bad ? 'over' : ''}">${x.items.length ? fmt(x.n[k], dec(k)) : '—'}</td>`; }).join('')}<td class="r">${x.water ? fmt(x.water) : '—'}</td></tr>`).join('')}
+          </tbody></table></div>
+          <p class="rep-note">${tr('Жирным выделены дни сверх нормы или предела.', 'Bold marks days above the target or limit.', 'Qalin — me’yor yoki chegaradan oshgan kunlar.')}</p></section>
+        <section class="rep-sec"><h2>${tr('Что ел чаще всего', 'Most frequent foods', 'Eng ko‘p iste’mol qilingan')}</h2>
+          <div class="rep-scroll" tabindex="0"><table class="rep-t"><thead><tr><th></th><th class="r">${tr('Раз', 'Times', 'Marta')}</th><th class="r">${t('n.kcal')}</th><th class="r">${tr('Доля калорий', 'Share of calories', 'Kaloriya ulushi')}</th></tr></thead><tbody>
+          ${topList.map(x => `<tr><td>${esc(x.name)}</td><td class="r">${x.n}</td><td class="r">${fmt(x.kcal)}</td><td class="r">${fmt(x.kcal / totalK * 100, 1)}%</td></tr>`).join('')}
+          </tbody></table></div></section>
+        ${withItems ? `<section class="rep-sec"><h2>${tr('Дневник', 'Diary', 'Kundalik')}</h2>
+          ${logged.map(x => `<div class="rep-day"><h3>${fmtDate(parseKey(x.k), { weekday: 'short' })}, ${fmtDate(parseKey(x.k))} <span>${fmt(x.n.kcal)} ${t('u.kcal')}</span></h3>
+            ${MEALS.filter(m => x.d.meals[m].length).map(m => `<p><b>${t('meal.' + m)}:</b> ${x.d.meals[m].map(it => `${esc(it.name)} ${it.opts && it.opts.liquid ? fmt(it.grams) + ' ' + t('u.ml') : fmtMass(it.grams)} (${fmt(itemNutrients(it).kcal)})`).join('; ')}</p>`).join('')}
+            ${x.d.note ? `<p class="rep-dnote">${esc(x.d.note)}</p>` : ''}</div>`).join('')}</section>` : ''}
+        ` : `<p class="rep-empty">${expT.empty()}</p>`}
+        <footer class="rep-foot">${tr('Данные внесены пользователем в приложении Eatlas (eatlas-app.vercel.app). Калорийность и состав — оценки по справочникам, базе Open Food Facts и ИИ; отчёт не является медицинским заключением.', 'Data entered by the user in the Eatlas app (eatlas-app.vercel.app). Calories and nutrients are estimates from reference tables, Open Food Facts and AI; this report is not a medical opinion.', 'Ma’lumotlar foydalanuvchi tomonidan Eatlas ilovasida kiritilgan (eatlas-app.vercel.app). Kaloriya va tarkib — ma’lumotnomalar, Open Food Facts bazasi va SI bo‘yicha baholar; hisobot tibbiy xulosa emas.')}</footer>
+      </article>`;
+  },
+  mount(el, r) {
+    $('#rprint', el).onclick = () => window.print();
+    $('#ritems', el).onchange = e => { const q = new URLSearchParams(r.q); q.set('items', e.target.checked ? '1' : '0'); history.replaceState(null, '', '#/report?' + q); Router.silent = true; Router.render(); };
   },
 };
 
@@ -2154,7 +2291,7 @@ Views.settings = {
     at && (at.onclick = async () => { at.disabled = true; try { await aiPing(); UI.toast(t('set.key.ok')); } catch (e) { UI.toast(t('err.' + (e.code || 'AI_UNAVAILABLE')) + (e.detail ? ` (${e.detail})` : ''), { err: true, ms: 7000 }); } at.disabled = false; });
     const ad = $('#akeydel', el);
     ad && (ad.onclick = () => { s.settings.apiKey = ''; Store.save(); reload(); });
-    $('#dcsv', el).onclick = exportCSV;
+    $('#dcsv', el).onclick = () => exportCSV();
     $('#djson', el).onclick = exportJSON;
     $('#dimp', el).onchange = async e => {
       const f = e.target.files[0]; if (!f) return;

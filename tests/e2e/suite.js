@@ -290,7 +290,7 @@ scenario('Экспорт CSV и резервной копии JSON', async () =>
     await waitFor(() => files.length === 2, 'два файла');
   } finally { URL.createObjectURL = orig; Store.state.settings.apiKey = ''; Store.save(); }
   const csv = await files[0].text();
-  expect(csv.split('\n')[0].includes('date,meal,name,grams,kcal'), 'неверный заголовок CSV');
+  expect(csv.split('\r\n')[0].includes('Дата;Приём пищи;Блюдо;Количество'), 'неверный заголовок CSV');
   expect(csv.includes('"Суп ""домашний"", с укропом"'), 'кавычки и запятые в названии не экранированы');
   const json = JSON.parse(await files[1].text());
   expect(json.settings.apiKey === '', 'ключ API попал в резервную копию');
@@ -427,6 +427,37 @@ scenario('Штрихкод: камера распознаёт код, проду
     window.fetch = realFetch;
     if (navigator.mediaDevices && realGUM) navigator.mediaDevices.getUserMedia = realGUM;
   }
+});
+
+scenario('Экспорт: отчёт за период и CSV для Excel', async () => {
+  await fresh();
+  const y = addDays(TODAY(), -1);
+  Store.addItems(y, 'lunch', [makeItem({ name: 'Плов; с мясом', grams: 300, per100: { kcal: 200, protein_g: 7.5, sugar_g: 1 } })]);
+  Store.addItems(TODAY(), 'breakfast', [makeItem({ name: '=1+1', grams: 100, per100: { kcal: 100 } })]);
+  const dd = Store.day(TODAY()); dd.water = [{ id: 'w1', ml: 250, at: Date.now() }, { id: 'w2', ml: 300, at: Date.now() }]; Store.save();
+  // CSV: разделитель «;», десятичная запятая, вода одной строкой, формула обезврежена
+  const rows = csvText(y, TODAY(), 'items').slice(1).split('\r\n');
+  expect(rows[0].split(';').length === 14, 'в CSV 14 колонок');
+  expect(rows.some(r => r.startsWith(y) && r.includes('"Плов; с мясом"') && r.includes(';22,5;')), 'название с «;» в кавычках, белки с запятой');
+  expect(rows.some(r => r.includes(`"'=1+1"`)), 'формула в названии не выполняется в Excel');
+  expect(rows.filter(r => r.includes(';Вода;')).length === 1 && rows.some(r => r.includes(';550;')), 'вода — одна строка за день');
+  const days = csvText(y, TODAY(), 'days').split('\r\n');
+  expect(days.length === 3 && days[2].includes(';550;'), 'итоги по дням с водой');
+  // карточка в статистике → страница отчёта
+  exportState.preset = '30';
+  await go('#/stats');
+  (await waitFor(() => $('#expcard #xpdf:not([disabled])'), 'кнопка PDF-отчёта')).click();
+  await waitFor(() => location.hash.startsWith('#/report') && $('.rep-doc'), 'страница отчёта');
+  expect($$('.rep-days tbody tr').length === 2, 'в таблице по дням два дня');
+  expect($$('.rep-day').length === 2, 'дневник по дням в отчёте');
+  expect(/Плов; с мясом/.test($('.rep-doc').textContent), 'блюдо в отчёте');
+  $('#ritems').click();
+  await waitFor(() => !$('.rep-day') && /items=0/.test(location.hash), 'перечень блюд скрывается');
+  // пустой период
+  exportState.preset = 'custom'; exportState.from = '2020-01-01'; exportState.to = '2020-01-31';
+  await go('#/stats');
+  await waitFor(() => $('#expcard #xpdf[disabled]'), 'на пустом периоде кнопки неактивны');
+  exportState.preset = 'month';
 });
 
 scenario('«В мои продукты» без дублей', async () => {

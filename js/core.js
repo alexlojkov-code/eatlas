@@ -462,17 +462,48 @@ async function prepareImage(file) {
 }
 
 /* ---------- CSV / backup ---------- */
-function exportCSV() {
-  const head = ['date', 'meal', 'name', 'grams', ...NUTRIENT_KEYS, 'source', 'confidence', 'origin'];
-  const rows = [head.join(',')];
-  Object.keys(Store.state.days).sort().forEach(k => {
-    const d = Store.state.days[k];
-    MEALS.forEach(m => d.meals[m].forEach(it => {
-      const n = itemNutrients(it);
-      rows.push([k, m, `"${String(it.name).replace(/"/g, '""')}"`, round1(it.grams), ...NUTRIENT_KEYS.map(x => round1(n[x])), it.source, round1(it.confidence || 0), it.origin].join(','));
-    }));
-  });
-  download(`eatlas-${todayKey()}.csv`, '﻿' + rows.join('\n'), 'text/csv');
+/* CSV для Excel и Google Таблиц. Для ru/uz — «;» и десятичная запятая (так Excel в этих странах делит колонки), для en — «,» и точка.
+   kind: 'items' — каждое блюдо строкой, 'days' — итоги по дням (с водой и весом). */
+function diaryRange() {
+  const keys = Object.keys(Store.state.days).filter(k => dayItems(Store.state.days[k]).length || (Store.state.days[k].water || []).length).sort();
+  return keys.length ? [keys[0], todayKey() > keys[keys.length - 1] ? todayKey() : keys[keys.length - 1]] : [todayKey(), todayKey()];
+}
+function rangeKeys(from, to) { const out = []; for (let k = from; k <= to && out.length < 3700; k = addDays(k, 1)) out.push(k); return out; }
+function csvText(from, to, kind = 'items') {
+  const en = Store.state.settings.lang === 'en', sep = en ? ',' : ';';
+  const num = (v, d = 1) => { const x = String(Math.round((v || 0) * 10 ** d) / 10 ** d); return en ? x : x.replace('.', ','); };
+  // кавычки — только если в значении есть разделитель, кавычка или перенос; формулы (=, +, -, @) гасим апострофом
+  const cell = v => { const x = String(v ?? ''), f = /^[=+\-@]/.test(x) && !/^-?\d/.test(x); return f || x.includes(sep) || /["\n\r]/.test(x) ? `"${(f ? "'" : '') + x.replace(/"/g, '""')}"` : x; };
+  const unit = k => k === 'kcal' ? t('u.kcal') : k.endsWith('_mg') ? t('u.mg') : t('u.g');
+  const nh = NUTRIENT_KEYS.map(k => `${t('n.' + k)}, ${unit(k)}`);
+  const ml = t('u.ml');
+  const rows = [];
+  if (kind === 'days') {
+    rows.push([t('csv.date'), t('csv.items'), ...nh, `${t('csv.water')}, ${ml}`, `${t('onb.weight')}, ${t('u.kg')}`]);
+    const w = Object.fromEntries(Store.state.weights.map(x => [x.date, x.kg]));
+    rangeKeys(from, to).forEach(k => {
+      const d = Store.peekDay(k), items = dayItems(d), water = dayWater(k);
+      if (!items.length && !water && !w[k]) return;
+      const n = sumN(items);
+      rows.push([k, items.length, ...NUTRIENT_KEYS.map(x => num(n[x], x === 'kcal' || x.endsWith('_mg') ? 0 : 1)), water || '', w[k] ? num(w[k]) : '']);
+    });
+  } else {
+    rows.push([t('csv.date'), t('csv.meal'), t('csv.name'), `${t('csv.amount')}, ${t('u.g')}/${ml}`, ...nh, t('csv.source')]);
+    rangeKeys(from, to).forEach(k => {
+      const d = Store.peekDay(k); if (!d) return;
+      MEALS.forEach(m => d.meals[m].forEach(it => {
+        const n = itemNutrients(it);
+        rows.push([k, t('meal.' + m), it.name, num(it.grams, 0), ...NUTRIENT_KEYS.map(x => num(n[x], x === 'kcal' || x.endsWith('_mg') ? 0 : 1)), t('src.' + (it.source || 'local'))]);
+      }));
+      const water = dayWater(k);
+      if (water) rows.push([k, t('csv.water'), t('csv.water'), water, ...NUTRIENT_KEYS.map(() => '0'), '']);
+    });
+  }
+  return '﻿' + rows.map(r => r.map(cell).join(sep)).join('\r\n');
+}
+function exportCSV(from, to, kind = 'items') {
+  if (!from) [from, to] = diaryRange();
+  download(`eatlas-${from}_${to}-${kind === 'days' ? 'days' : 'items'}.csv`, csvText(from, to, kind), 'text/csv;charset=utf-8');
 }
 function exportJSON() {
   const s = Object.assign({}, Store.state, { settings: Object.assign({}, Store.state.settings, { apiKey: '' }) });
